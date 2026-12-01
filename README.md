@@ -15,7 +15,7 @@ This repository holds the **MVP (release R1)**: the branch hub (Django + Postgre
 | **Cash** | Shifts with denomination counts, a blind close count, expected cash, the difference and an explanation, plus manager review. Safe drops and drawer expenses need approval. One open shift per cashier. |
 | **Security** | Argon2 hashing for passwords and PINs. Registered devices only. PIN lockout. Offline PIN login through a PBKDF2 verifier cached on the device, valid 7 days. Manager approvals that work offline and are re-checked by the server. Append-only audit log and ledger, enforced by PostgreSQL triggers. |
 | **Sync** | Event outbox in IndexedDB. Idempotent push via `event_id`. Events whose dependencies haven't arrived are retried later (`retry`). Rejected events are kept on the device and alerted, never dropped. Pull feed for the catalogue, users, stock, open orders and shifts. Alerts for stale prices, negative stock, overpayments, sequence gaps, clock skew and unauthorized approvals. |
-| **Reports** | Dashboard, sales summary (revenue, VAT, estimated cost of sales and gross/net profit, by department, payment method, cashier and product), CSV export, stock movements, count variance. |
+| **Analytics** | Administrator dashboard for any date range, compared with the previous period. It shows revenue, orders, average ticket, gross profit, items sold and wastage, each with its change and a sparkline. Charts: revenue by day (with a table view), busiest hours, payment mix, bar vs restaurant and categories, best sellers with margins, staff performance, stock losses, and items needing attention. CSV export, stock movements and count variance reports are also included. |
 | **Back-office** | Django admin at `/admin/` for branches, locations, devices (registration codes), users and roles, products, prices, recipes and suppliers. |
 
 ### Not built yet (later releases, see the design docs)
@@ -39,6 +39,7 @@ python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
 cd backend
 ../.venv/bin/python manage.py migrate
 ../.venv/bin/python manage.py taifa_seed --demo     # prints demo logins + a device registration code
+../.venv/bin/python manage.py taifa_demo_sales --days 30   # optional: 30 days of demo sales so Analytics has data
 ../.venv/bin/python manage.py runserver 0.0.0.0:8000
 
 # Frontend (second terminal) — proxies /api to :8000

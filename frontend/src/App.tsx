@@ -27,7 +27,7 @@ import Wastage from "./screens/Wastage";
 type Screen = "reports" | "pos" | "orders" | "shift" | "stock" | "receive" | "wastage" | "count" | "sync";
 interface NavItem { id: Screen; label: string; title: string; icon: LucideIcon; perm?: string }
 const SECTIONS: { title: string; items: NavItem[] }[] = [
-  { title: "Overview", items: [{ id: "reports", label: "Dashboard", title: "Dashboard & reports", icon: BarChart3, perm: "reports.view" }] },
+  { title: "Overview", items: [{ id: "reports", label: "Analytics", title: "Analytics", icon: BarChart3, perm: "reports.view" }] },
   { title: "Sell", items: [
     { id: "pos", label: "Point of sale", title: "Point of sale", icon: ShoppingCart, perm: "pos.access" },
     { id: "orders", label: "Open orders", title: "Open orders", icon: ClipboardList, perm: "pos.access" },
