@@ -6,6 +6,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts import views as accounts
 from apps.cash import views as cash
+from apps.catalog import views as catalog
 from apps.inventory import views as inventory
 from apps.reports import views as reports
 from apps.sales import views as sales
@@ -25,6 +26,11 @@ api = [
     path("sync/push/", sync.push),
     path("sync/pull/", sync.pull),
     path("sync/alerts/", sync.alerts),
+    path("catalog/options/", catalog.options),
+    path("catalog/products/", catalog.products),
+    path("catalog/products/<uuid:pk>/", catalog.product_remove),
+    path("catalog/products/<uuid:pk>/restore/", catalog.product_restore),
+    path("catalog/products/<uuid:pk>/stock-level/", catalog.stock_level),
     path("inventory/stock/", inventory.stock),
     path("inventory/movements/", inventory.movements),
     path("inventory/sessions/", inventory.sessions),
