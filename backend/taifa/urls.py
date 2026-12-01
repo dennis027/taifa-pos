@@ -47,6 +47,7 @@ api = [
     path("payments/mpesa/c2b/confirm/<str:secret>/", sales.mpesa_c2b_confirm),
     path("reports/sales/", reports.sales_summary),
     path("reports/dashboard/", reports.dashboard),
+    path("reports/analytics/", reports.analytics),
 ]
 
 urlpatterns = [path("admin/", admin.site.urls), path("api/", include(api))]

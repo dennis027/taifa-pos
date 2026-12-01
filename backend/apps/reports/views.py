@@ -116,3 +116,122 @@ def dashboard(request):
         "open_alerts": SyncAlert.objects.filter(branch=branch, resolved=False).count(),
         "critical_alerts": SyncAlert.objects.filter(branch=branch, resolved=False, severity="critical").count(),
     })
+
+
+# --- Analytics -------------------------------------------------------------------
+
+def _period_stats(branch, start, end) -> dict:
+    orders = Order.objects.filter(branch=branch, business_day__range=(start, end)).exclude(status="cancelled")
+    lines = OrderLine.objects.filter(order__in=orders, status="active")
+    agg = lines.aggregate(rev=Sum("line_total"), cost=Sum("cost_amount"), tax=Sum("tax_amount"),
+                          disc=Sum("discount_amount"), items=Sum("qty"))
+    revenue = agg["rev"] or ZERO
+    n_orders = orders.filter(total__gt=0).count()
+    wastage = WastageLine.objects.filter(wastage__branch=branch, wastage__business_day__range=(start, end)).aggregate(
+        s=Sum("cost_value"))["s"] or ZERO
+    return {
+        "revenue": revenue, "orders": n_orders,
+        "avg_ticket": (revenue / n_orders).quantize(Decimal("0.01")) if n_orders else ZERO,
+        "gross_profit": revenue - (agg["tax"] or ZERO) - (agg["cost"] or ZERO),
+        "items_sold": agg["items"] or ZERO, "discounts": agg["disc"] or ZERO, "wastage": wastage,
+        "voids": OrderLine.objects.filter(order__branch=branch, order__business_day__range=(start, end),
+                                          status="voided").count(),
+    }
+
+
+@api_view(["GET"])
+@permission_classes([permissions.IsAuthenticated, require_perm("reports.view")])
+def analytics(request):
+    """Analytics for business days ?from=&to= (inclusive), compared with the preceding period of equal length."""
+    from apps.core.models import NAIROBI
+    from apps.inventory.models import StockCountLine
+    from django.db.models.functions import ExtractHour
+
+    branch = branch_for(request)
+    start, end = _range(request, branch)
+    if end < start:
+        start, end = end, start
+    if (end - start).days > 366:
+        start = end - timedelta(days=366)
+    days = (end - start).days + 1
+    prev_end = start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=days - 1)
+
+    cur, prev = _period_stats(branch, start, end), _period_stats(branch, prev_start, prev_end)
+    orders = Order.objects.filter(branch=branch, business_day__range=(start, end)).exclude(status="cancelled")
+    lines = OrderLine.objects.filter(order__in=orders, status="active")
+
+    by_day = {r["order__business_day"]: r for r in lines.values("order__business_day").annotate(
+        rev=Sum("line_total"), cost=Sum("cost_amount"), tax=Sum("tax_amount"))}
+    orders_by_day = dict(orders.filter(total__gt=0).values_list("business_day").annotate(n=Count("id")))
+    daily = []
+    for i in range(days):
+        d = start + timedelta(days=i)
+        r = by_day.get(d)
+        rev = r["rev"] if r else ZERO
+        daily.append({"day": d.isoformat(), "revenue": _d(rev), "orders": orders_by_day.get(d, 0),
+                      "gross_profit": _d(rev - (r["tax"] or ZERO) - (r["cost"] or ZERO)) if r else "0.00"})
+
+    hourly = {h: ZERO for h in range(24)}
+    for r in lines.annotate(h=ExtractHour("added_at", tzinfo=NAIROBI)).values("h").annotate(s=Sum("line_total")):
+        hourly[r["h"]] = r["s"] or ZERO
+
+    payments = (Payment.objects.filter(order__in=orders, status="confirmed").values("method")
+                .annotate(s=Sum("amount"), n=Count("id")))
+    pending = Payment.objects.filter(order__in=orders, status__in=["pending", "unverified"]).aggregate(
+        s=Sum("amount"), n=Count("id"))
+
+    top = (lines.values("product_id", name=F("product__name"), category=F("product__category__name"))
+           .annotate(qty=Sum("qty"), revenue=Sum("line_total"), cost=Sum("cost_amount"), tax=Sum("tax_amount"))
+           .order_by("-revenue")[:10])
+    categories = (lines.values(name=F("product__category__name"), dept=F("product__category__department_kind"))
+                  .annotate(revenue=Sum("line_total")).order_by("-revenue"))
+
+    staff = []
+    for r in (orders.values("opened_by_id", full=F("opened_by__full_name"), username=F("opened_by__username"))
+              .annotate(revenue=Sum("total"), n=Count("id")).order_by("-revenue")):
+        voids = OrderLine.objects.filter(order__branch=branch, order__business_day__range=(start, end),
+                                         status="voided", added_by_id=r["opened_by_id"]).count()
+        disc = lines.filter(added_by_id=r["opened_by_id"]).aggregate(s=Sum("discount_amount"))["s"]
+        staff.append({"name": r["full"] or r["username"], "revenue": _d(r["revenue"]), "orders": r["n"],
+                      "avg_ticket": _d((r["revenue"] or ZERO) / r["n"]) if r["n"] else "0.00",
+                      "voids": voids, "discounts": _d(disc)})
+
+    wastage_by_reason = (WastageLine.objects.filter(wastage__branch=branch, wastage__business_day__range=(start, end))
+                         .values("reason").annotate(value=Sum("cost_value"), n=Count("id")).order_by("-value"))
+    variance = ZERO
+    for cl in StockCountLine.objects.filter(session__branch=branch, session__status="approved",
+                                            session__business_day__range=(start, end)):
+        variance += (cl.variance_qty or ZERO) * cl.unit_cost
+
+    def pct(a, b):
+        return None if not b else round(float((Decimal(a) - Decimal(b)) / Decimal(b) * 100), 1)
+
+    return Response({
+        "branch": branch.code, "from": start.isoformat(), "to": end.isoformat(), "days": days,
+        "previous": {"from": prev_start.isoformat(), "to": prev_end.isoformat()},
+        "kpis": {k: {"value": _d(v) if isinstance(v, Decimal) else v,
+                     "previous": _d(prev[k]) if isinstance(prev[k], Decimal) else prev[k],
+                     "change_pct": pct(v, prev[k])} for k, v in cur.items()},
+        "daily": daily,
+        "hourly": [{"hour": h, "revenue": _d(v)} for h, v in hourly.items()],
+        "payment_mix": [{"method": r["method"], "amount": _d(r["s"]), "count": r["n"]} for r in payments],
+        "payments_unverified": {"amount": _d(pending["s"]), "count": pending["n"] or 0},
+        "departments": [{"department": r["dept"], "revenue": _d(r["revenue"])} for r in
+                        lines.values(dept=F("product__category__department_kind")).annotate(revenue=Sum("line_total"))
+                        .order_by("-revenue")],
+        "categories": [{"name": r["name"], "department": r["dept"], "revenue": _d(r["revenue"])} for r in categories],
+        "top_products": [{
+            "product_id": str(r["product_id"]), "name": r["name"], "category": r["category"],
+            "qty": str(r["qty"].normalize()), "revenue": _d(r["revenue"]), "cost": _d(r["cost"]),
+            "margin_pct": round(float((r["revenue"] - r["tax"] - r["cost"]) / (r["revenue"] - r["tax"]) * 100), 1)
+            if r["revenue"] and r["revenue"] - r["tax"] else None,
+        } for r in top],
+        "staff": staff,
+        "losses": {
+            "wastage_total": _d(cur["wastage"]),
+            "wastage_by_reason": [{"reason": r["reason"], "value": _d(r["value"]), "count": r["n"]}
+                                  for r in wastage_by_reason],
+            "count_variance_value": _d(variance), "voids": cur["voids"],
+        },
+    })

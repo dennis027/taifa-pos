@@ -182,3 +182,28 @@ def test_reports_sales_summary(world, device_client):
     assert r["by_payment_method"][0]["method"] == "cash"
     c.force_authenticate(w.cashier)
     assert c.get("/api/reports/sales/").status_code == 403
+
+
+def test_analytics_period_comparison_and_breakdowns(world, device_client):
+    from datetime import timedelta
+
+    from rest_framework.test import APIClient
+    w = world
+    stock(w, w.counter, w.tusker, 48)
+    push(device_client, sale_events(w)[1])  # 2 × Tusker @350, cash
+    c = APIClient()
+    c.credentials(HTTP_X_DEVICE_TOKEN=w.device_token)
+    c.force_authenticate(w.manager)
+    today = w.branch.business_day_for()
+    r = c.get("/api/reports/analytics/", {"from": (today - timedelta(days=6)).isoformat(), "to": today.isoformat()}).json()
+    assert r["days"] == 7 and len(r["daily"]) == 7 and len(r["hourly"]) == 24
+    assert r["kpis"]["revenue"]["value"] == "700.00" and r["kpis"]["revenue"]["change_pct"] is None
+    assert r["kpis"]["orders"]["value"] == 1 and r["kpis"]["avg_ticket"]["value"] == "700.00"
+    assert r["daily"][-1]["revenue"] == "700.00"
+    assert sum(float(h["revenue"]) for h in r["hourly"]) == 700
+    assert r["payment_mix"] == [{"method": "cash", "amount": "700.00", "count": 1}]
+    assert r["top_products"][0]["name"] == "Tusker" and r["top_products"][0]["qty"] == "2"
+    assert r["staff"][0]["orders"] == 1
+    assert r["previous"]["to"] == (today - timedelta(days=7)).isoformat()
+    c.force_authenticate(w.cashier)
+    assert c.get("/api/reports/analytics/").status_code == 403
