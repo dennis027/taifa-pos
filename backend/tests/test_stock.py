@@ -135,3 +135,19 @@ def test_postgres_trigger_blocks_raw_ledger_updates(world):
     with pytest.raises(DatabaseError, match="append-only"):
         with transaction.atomic(), connection.cursor() as cur:
             cur.execute("UPDATE inventory_stockmovement SET qty = 999")
+
+
+@pytest.mark.django_db
+def test_new_organization_gets_default_roles_units_and_vat(django_capture_on_commit_callbacks):
+    from apps.accounts.models import Role
+    from apps.catalog.models import TaxRate, Unit
+    from apps.core.models import Organization
+
+    with django_capture_on_commit_callbacks(execute=True):
+        org = Organization.objects.create(name="Fresh Org")
+    names = set(Role.objects.filter(organization=org).values_list("name", flat=True))
+    assert {"Cashier", "Business Manager", "Storekeeper", "Super Administrator"} <= names
+    assert TaxRate.objects.filter(organization=org, rate=16).count() == 1
+    assert Unit.objects.filter(code__in=["btl", "crate", "ml", "kg"]).count() == 4
+    cashier = Role.objects.get(organization=org, name="Cashier")
+    assert cashier.permissions.filter(code="pos.access").exists()

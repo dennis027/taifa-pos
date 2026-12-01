@@ -1,6 +1,6 @@
 """Seed permissions/roles, and optionally a demo branch with products, recipes, users and a device.
 
-    python manage.py taifa_seed            # permissions + roles for every organization
+    python manage.py taifa_seed            # permissions, units, and default roles + VAT for every organization
     python manage.py taifa_seed --demo     # + demo organization, branch, catalogue, stock, users, device
 """
 from datetime import time
@@ -10,37 +10,16 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import Permission, Role, RolePermission, User, UserBranchRole
-from apps.accounts.permissions import DEFAULT_ROLES, PERMISSIONS
+from apps.accounts.models import Role, User, UserBranchRole
 from apps.catalog.models import (
     BranchProduct, PriceList, PriceListItem, Product, ProductCategory, ProductPackaging, ProductServing, Recipe,
     RecipeIngredient, RecipeVersion, TaxRate, Unit,
 )
 from apps.core.devices import issue_registration_code
 from apps.core.models import Branch, Department, Device, Organization, StockLocation
+from apps.core.seeding import UNITS, seed_organization_defaults, seed_permissions, seed_roles, seed_units  # noqa: F401
 from apps.inventory.models import MovementType
 from apps.inventory.services import MovementSpec, post_movements
-
-UNITS = [("btl", "Bottle", "count"), ("crate", "Crate", "count"), ("carton", "Carton", "count"),
-         ("pc", "Piece", "count"), ("pack", "Pack", "count"), ("plate", "Plate", "count"),
-         ("ml", "Millilitre", "volume"), ("l", "Litre", "volume"), ("g", "Gram", "mass"), ("kg", "Kilogram", "mass")]
-
-
-def seed_permissions():
-    for code, desc in PERMISSIONS.items():
-        Permission.objects.update_or_create(code=code, defaults={"description": desc})
-
-
-def seed_roles(org):
-    perms = {p.code: p for p in Permission.objects.all()}
-    for name, codes in DEFAULT_ROLES.items():
-        role, created = Role.objects.get_or_create(organization=org, name=name)
-        if not created:
-            continue  # never overwrite roles an admin has customised
-        for code, limit in codes.items():
-            RolePermission.objects.create(role=role, permission=perms[code],
-                                          limit_value=None if limit is None else Decimal(str(limit)))
-
 
 class Command(BaseCommand):
     help = "Seed permissions, roles and (with --demo) demo data"
@@ -51,8 +30,9 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, demo=False, **opts):
         seed_permissions()
+        seed_units()
         for org in Organization.objects.all():
-            seed_roles(org)
+            seed_organization_defaults(org)
         if demo:
             self.demo()
         self.stdout.write(self.style.SUCCESS("Seed complete"))
@@ -72,7 +52,8 @@ class Command(BaseCommand):
         kitchen = StockLocation.objects.create(department=rest, name="Kitchen", kind="kitchen")
 
         units = {c: Unit.objects.get_or_create(code=c, defaults={"name": n, "dimension": d})[0] for c, n, d in UNITS}
-        vat = TaxRate.objects.create(organization=org, name="VAT 16%", code="B", rate=Decimal("16"))
+        seed_organization_defaults(org)
+        vat = TaxRate.objects.get(organization=org, code="B")
         price_list = PriceList.objects.create(branch=branch, name="Standard", is_default=True)
 
         def cat(name, kind, sort):
