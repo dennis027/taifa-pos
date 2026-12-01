@@ -1,0 +1,48 @@
+import { MonitorSmartphone } from "lucide-react";
+import { useState } from "react";
+import { AuthLayout } from "../components/AuthLayout";
+import { api } from "../lib/api";
+import { setMeta } from "../lib/db";
+import { syncNow } from "../lib/sync";
+
+/** One-time device registration with a code issued by a manager in the back-office. */
+export default function Setup() {
+  const [server, setServer] = useState(window.location.origin);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    try {
+      const base = server.replace(/\/$/, "");
+      const res = await api<{ device_token: string }>("devices/register/", { body: { code: code.trim() }, auth: "none", base });
+      await setMeta("serverUrl", base);
+      await setMeta("lastPull", "");
+      await setMeta("deviceToken", res.device_token);
+      await syncNow();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <AuthLayout>
+      <form className="card card-pad col" style={{ width: "min(440px, 100%)", gap: 18 }} onSubmit={submit}>
+        <div className="stat-icon" style={{ background: "var(--ic-blue)" }}><MonitorSmartphone size={22} /></div>
+        <div>
+          <h1>Register this device</h1>
+          <div className="muted" style={{ marginTop: 6 }}>A manager issues a code in the back-office under <b>Devices → Issue registration code</b>.</div>
+        </div>
+        <label>Branch hub address<input value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></label>
+        <label>Registration code
+          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoFocus placeholder="e.g. QSKYK8SS"
+            style={{ letterSpacing: ".15em", fontWeight: 600 }} />
+        </label>
+        {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
+        <button className="primary big" disabled={!code || busy}>{busy ? "Registering…" : "Register device"}</button>
+      </form>
+    </AuthLayout>
+  );
+}
