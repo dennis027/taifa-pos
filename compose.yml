@@ -10,7 +10,9 @@ services:
       POSTGRES_DB: taifa
       POSTGRES_USER: taifa
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backups:/backups:ro   # lets pg_restore read dumps (see README → Backups)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U taifa -d taifa"]
       interval: 5s

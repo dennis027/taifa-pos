@@ -48,38 +48,64 @@ npm install && npm run dev                          # or: docker run --rm -it --
 
 Open http://localhost:5173, enter the registration code, then log in as **Jane (PIN 1111)**. Go to *My shift* → open the shift, then sell.
 
-Demo users: Jane 1111 (cashier), Peter 2222 (bar attendant), Grace 1234 (manager), Sam 3333 (storekeeper). Back-office logins: `admin / taifa-admin-123` and `grace / taifa-manager-123`. **These are demo credentials only.**
+Demo users created by `taifa_seed --demo` (**demo credentials only — change them before real use**):
+
+| User | POS PIN | Back-office (`/admin/`) login |
+|---|---|---|
+| Jane W. — cashier | 1111 | — |
+| Peter K. — bar attendant | 2222 | — |
+| Grace M. — manager | 1234 | `grace` / `taifa-manager-123` |
+| Sam O. — storekeeper | 3333 | `sam` / `taifa-store-123` |
+| System Admin | 9999 | `admin` / `taifa-admin-123` |
 
 ## Running a branch hub (Docker)
 
 ```bash
-cp .env.example .env          # set POSTGRES_PASSWORD and DJANGO_SECRET_KEY
+cp .env.example .env          # set POSTGRES_PASSWORD, DJANGO_SECRET_KEY and DJANGO_CSRF_TRUSTED_ORIGINS (below)
 docker compose up -d --build
 docker compose exec api python manage.py createsuperuser
 ```
 
+Set `DJANGO_CSRF_TRUSTED_ORIGINS` in `.env` to the exact address staff will type, including the port, e.g. `http://192.168.1.10:8080` (or `https://hub.taifa.local`). Separate several with commas. Without it, the admin login form is rejected with "CSRF verification failed".
+
 Then open `http://<hub-ip>:8080/admin/`:
-1. Create the organization, branch, departments and stock locations.
-2. Create the users and their roles.
-3. Add products and the price list.
-4. Under **Devices**, use the *Issue registration code* action and enter the code on each tablet.
+1. Create the **organization**. Default roles (Super Administrator, Business Manager, Storekeeper, Cashier, Bar Attendant, Waiter, Kitchen Staff, Accountant), a **VAT 16%** tax rate and the standard units (btl, crate, carton, ml, l, g, kg, pc, pack, plate) are created automatically. For an organization created before this existed, run `docker compose exec api python manage.py taifa_seed`.
+2. Create the **branch**, its **departments** (Bar, Restaurant) and **stock locations** (Main Store, Bar Counter, Kitchen).
+3. Create **users**: give each one a POS PIN and assign a role for the branch (inline at the bottom of the user form).
+4. Create **product categories** (Beers, Spirits, Meals…), then **products** with their packaging (e.g. crate = 24 btl), servings (Bottle, Single tot…) and per-branch settings (sale location). Then add a **price list** for the branch with a price per serving. Menu items need a **recipe version**, activated from the recipe versions list.
+5. Under **Devices**, add each tablet, use the *Issue registration code* action and enter the code on the tablet.
 
 **HTTPS on the LAN is required for tablets.** Browsers only run service workers and WebCrypto on `https://` or `localhost`. Put a certificate on the `web` service, either from an internal CA installed on each tablet or a real subdomain certificate pointing at the hub's LAN IP. Then set `SECURE_COOKIES=1` and `DJANGO_CSRF_TRUSTED_ORIGINS=https://…`.
 
-**Backups.** The `backup` service writes a daily `pg_dump` into `./backups/`. Copy that folder off the machine (USB or HQ) and remove old dumps on your own schedule. Restore with `pg_restore -d taifa <file>`.
+**Backups.** The `backup` service writes a daily `pg_dump` (custom format) into `./backups/`. Copy that folder off the machine (USB or HQ) and remove old dumps on your own schedule.
+
+**Restoring** replaces the whole database, so restore into an empty one. The ledger tables are append-only, so restoring over existing data would fail:
+
+```bash
+docker compose stop api web backup                    # nothing may write while restoring
+docker compose exec db dropdb -U taifa taifa          # ⚠ deletes the current database
+docker compose exec db createdb -U taifa taifa
+docker compose exec db pg_restore -U taifa -d taifa --no-owner /backups/taifa-YYYY-MM-DD-HHMM.dump
+docker compose start api web backup
+```
+
+The dump must be in `./backups/` on the hub, which is mounted read-only at `/backups` in the `db` container. Tablets then push any sales they recorded after the backup, and duplicates are ignored.
 
 **M-Pesa.** Daraja callbacks need a public HTTPS URL. Set the `MPESA_*` variables on a server reachable from the internet (the HQ role in the design) and register these URLs with Safaricom:
-- `…/api/payments/mpesa/callback/<MPESA_CALLBACK_SECRET>/`
-- `…/api/payments/mpesa/c2b/confirm/<MPESA_CALLBACK_SECRET>/`
+- STK Push `CallBackURL` (sent automatically with each request): `…/api/payments/mpesa/callback/<MPESA_CALLBACK_SECRET>/`
+- C2B RegisterURL `ValidationURL`: `…/api/payments/mpesa/c2b/validate/<MPESA_CALLBACK_SECRET>/`
+- C2B RegisterURL `ConfirmationURL`: `…/api/payments/mpesa/c2b/confirm/<MPESA_CALLBACK_SECRET>/`
 
 Without internet, cashiers record the M-Pesa code by hand. It stays *unverified* until a matching confirmation arrives.
 
 ## Tests
 
+Run from the repository root:
+
 ```bash
-cd backend && ../.venv/bin/python -m pytest                     # SQLite
-DATABASE_URL=postgres://user:pw@localhost:5432/db ../.venv/bin/python -m pytest   # PostgreSQL (also tests the immutability triggers)
-cd frontend && npm test && npm run typecheck
+(cd backend && ../.venv/bin/python -m pytest)                                    # SQLite
+(cd backend && DATABASE_URL=postgres://user:pw@localhost:5432/db ../.venv/bin/python -m pytest)   # PostgreSQL (also tests the immutability triggers)
+(cd frontend && npm test && npm run typecheck)
 ```
 
 The backend tests cover:
