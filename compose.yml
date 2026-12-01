@@ -1,0 +1,62 @@
+# Branch hub: runs on a mini PC on the club's LAN. Works with no internet.
+#   cp .env.example .env      # then set real secrets
+#   docker compose up -d --build
+#   docker compose exec api python manage.py createsuperuser
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taifa
+      POSTGRES_USER: taifa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taifa -d taifa"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://taifa:${POSTGRES_PASSWORD}@db:5432/taifa
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env}
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      SECURE_COOKIES: ${SECURE_COOKIES:-1}
+      SITE_ROLE: hub
+      MPESA_ENABLED: ${MPESA_ENABLED:-0}
+      MPESA_ENV: ${MPESA_ENV:-sandbox}
+      MPESA_CONSUMER_KEY: ${MPESA_CONSUMER_KEY:-}
+      MPESA_CONSUMER_SECRET: ${MPESA_CONSUMER_SECRET:-}
+      MPESA_SHORTCODE: ${MPESA_SHORTCODE:-}
+      MPESA_PASSKEY: ${MPESA_PASSKEY:-}
+      MPESA_CALLBACK_BASE_URL: ${MPESA_CALLBACK_BASE_URL:-}
+      MPESA_CALLBACK_SECRET: ${MPESA_CALLBACK_SECRET:-change-me}
+    volumes: [media:/data/media]
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["${HTTP_PORT:-8080}:80"]
+    volumes: [media:/data/media:ro]
+
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [./backups:/backups]
+    # Daily logical backup into ./backups. Copy that folder off-site (USB / HQ); prune old files yourself.
+    entrypoint: ["sh", "-c", "while true; do pg_dump -h db -U taifa -Fc taifa > /backups/taifa-$$(date +%F-%H%M).dump; sleep 86400; done"]
+
+volumes:
+  pgdata:
+  media:
