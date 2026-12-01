@@ -355,7 +355,7 @@ function VoidDialog({ line, committed, isFood, onClose, onVoid }: { line: LineDo
   const [wasted, setWasted] = useState(false);
   return (
     <Modal title={`${committed ? "Void" : "Remove"} · ${line.description}`} onClose={onClose}>
-      {committed && <div className="warn">This order has been paid or billed — a manager must approve the void.</div>}
+      {committed && <div className="warn">This order has been paid or billed — an administrator must approve the void.</div>}
       <div className="seg">{reasons.map((r) => <button key={r} className={reason === r ? "on" : ""} onClick={() => setReason(r)}>{r}</button>)}</div>
       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" />
       {isFood && (

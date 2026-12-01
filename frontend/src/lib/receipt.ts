@@ -57,7 +57,7 @@ export function receiptHtml(s: ReceiptSnapshot, width: "58mm" | "80mm" | "A4" = 
   <table><tr><td>No.</td><td class="r">${esc(s.receipt_number)}</td></tr>
   <tr><td>Order</td><td class="r">#${s.short_no} ${s.table ? "· Table " + esc(s.table) : ""}</td></tr>
   <tr><td>Date</td><td class="r">${new Date(s.issued_at).toLocaleString("en-KE")}</td></tr>
-  <tr><td>Cashier</td><td class="r">${esc(s.cashier)}</td></tr></table><hr>
+  <tr><td>Served by</td><td class="r">${esc(s.cashier)}</td></tr></table><hr>
   <table>${rows}</table><hr>
   <table><tr><td colspan="2">Subtotal</td><td class="r">${n(s.subtotal)}</td></tr>
   ${Number(s.discount) ? `<tr><td colspan="2">Discount</td><td class="r">−${n(s.discount)}</td></tr>` : ""}

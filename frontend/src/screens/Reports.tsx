@@ -74,10 +74,10 @@ export default function Reports() {
               {!sales.by_payment_method.length && <tr><td className="muted">No payments in this period yet.</td></tr>}
               {sales.by_payment_method.map((p) => <tr key={p.method + p.status}><td style={{ textTransform: "capitalize" }}>{p.method === "mpesa" ? "M-Pesa" : p.method}{p.status !== "confirmed" && <span className="badge warn" style={{ marginLeft: 6 }}>{p.status}</span>}</td><td className="num">{p.count}</td><td className="num">{fmt(p.amount)}</td></tr>)}
             </tbody></table></Card>
-            <Card title="By department & cashier" pad={false}><table className="t"><thead><tr><th>Department</th><th className="num">Revenue</th></tr></thead><tbody>
+            <Card title="By department & staff" pad={false}><table className="t"><thead><tr><th>Department</th><th className="num">Revenue</th></tr></thead><tbody>
               {sales.by_department.map((d) => <tr key={d.department}><td style={{ textTransform: "capitalize" }}>{d.department}</td><td className="num">{fmt(d.revenue)}</td></tr>)}
             </tbody></table>
-            <table className="t" style={{ borderTop: "1px solid var(--line)" }}><thead><tr><th>Cashier</th><th className="num">Orders</th><th className="num">Sales</th></tr></thead><tbody>
+            <table className="t" style={{ borderTop: "1px solid var(--line)" }}><thead><tr><th>Staff</th><th className="num">Orders</th><th className="num">Sales</th></tr></thead><tbody>
               {sales.by_cashier.map((c) => <tr key={c.name}><td>{c.name}</td><td className="num">{c.orders}</td><td className="num">{fmt(c.total)}</td></tr>)}
             </tbody></table></Card>
           </div>

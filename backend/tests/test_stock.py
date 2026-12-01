@@ -146,8 +146,26 @@ def test_new_organization_gets_default_roles_units_and_vat(django_capture_on_com
     with django_capture_on_commit_callbacks(execute=True):
         org = Organization.objects.create(name="Fresh Org")
     names = set(Role.objects.filter(organization=org).values_list("name", flat=True))
-    assert {"Cashier", "Business Manager", "Storekeeper", "Super Administrator"} <= names
+    assert names == {"Administrator", "Waiter", "Storekeeper"}
     assert TaxRate.objects.filter(organization=org, rate=16).count() == 1
     assert Unit.objects.filter(code__in=["btl", "crate", "ml", "kg"]).count() == 4
-    cashier = Role.objects.get(organization=org, name="Cashier")
-    assert cashier.permissions.filter(code="pos.access").exists()
+    waiter = Role.objects.get(organization=org, name="Waiter")
+    assert set(waiter.permissions.values_list("code", flat=True)) >= {"pos.access", "sales.take_payment", "cash.open_shift"}
+    assert not waiter.permissions.filter(code__in=["sales.void_line", "inventory.receive", "reports.view"]).exists()
+
+
+
+@pytest.mark.django_db
+def test_consolidate_legacy_roles_keeps_users(world):
+    from apps.accounts.models import Role, RolePermission, UserBranchRole, has_perm
+    from apps.accounts.models import Permission
+    from apps.core.seeding import consolidate_roles
+
+    legacy = Role.objects.create(organization=world.org, name="Cashier")
+    RolePermission.objects.create(role=legacy, permission=Permission.objects.get(code="pos.access"))
+    UserBranchRole.objects.filter(user=world.storekeeper).delete()
+    UserBranchRole.objects.create(user=world.storekeeper, branch=world.branch, role=legacy)
+    moved = consolidate_roles(world.org)
+    assert any("Cashier -> Waiter" in m for m in moved)
+    assert not Role.objects.filter(organization=world.org, name="Cashier").exists()
+    assert has_perm(world.storekeeper, world.branch, "sales.take_payment")

@@ -79,8 +79,8 @@ def world(db):
         UserBranchRole.objects.create(user=usr, branch=w.branch, role=roles[role])
         return usr
 
-    w.cashier = user("jane", "Cashier", "1111")
-    w.manager = user("grace", "Business Manager", "1234")
+    w.cashier = user("jane", "Waiter", "1111")
+    w.manager = user("grace", "Administrator", "1234")
     w.storekeeper = user("sam", "Storekeeper", "3333")
     w.device = Device.objects.create(branch=w.branch, code="P01", name="POS 1", default_location=w.counter)
     code = issue_registration_code(w.device)

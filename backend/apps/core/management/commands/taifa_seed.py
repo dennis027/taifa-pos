@@ -17,7 +17,7 @@ from apps.catalog.models import (
 )
 from apps.core.devices import issue_registration_code
 from apps.core.models import Branch, Department, Device, Organization, StockLocation
-from apps.core.seeding import UNITS, seed_organization_defaults, seed_permissions, seed_roles, seed_units  # noqa: F401
+from apps.core.seeding import UNITS, consolidate_roles, seed_organization_defaults, seed_permissions, seed_roles, seed_units  # noqa: F401
 from apps.inventory.models import MovementType
 from apps.inventory.services import MovementSpec, post_movements
 
@@ -26,13 +26,18 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--demo", action="store_true")
+        parser.add_argument("--consolidate-roles", action="store_true", dest="consolidate",
+                            help="Move users from legacy roles (Cashier, Manager, ...) to Waiter/Storekeeper/Administrator")
 
     @transaction.atomic
-    def handle(self, *args, demo=False, **opts):
+    def handle(self, *args, demo=False, consolidate=False, **opts):
         seed_permissions()
         seed_units()
         for org in Organization.objects.all():
             seed_organization_defaults(org)
+            if consolidate:
+                for line in consolidate_roles(org):
+                    self.stdout.write(f"  {org.name}: {line}")
         if demo:
             self.demo()
         self.stdout.write(self.style.SUCCESS("Seed complete"))
@@ -136,17 +141,16 @@ class Command(BaseCommand):
             UserBranchRole.objects.create(user=u, branch=branch, role=roles[role])
             return u
 
-        user("admin", "System Admin", "Super Administrator", "9999", password="taifa-admin-123", superuser=True)
-        user("grace", "Grace M. (Manager)", "Business Manager", "1234", password="taifa-manager-123")
-        user("jane", "Jane W. (Cashier)", "Cashier", "1111")
-        user("peter", "Peter K. (Bar)", "Bar Attendant", "2222")
-        user("sam", "Sam O. (Store)", "Storekeeper", "3333", password="taifa-store-123")
+        user("admin", "System Admin", "Administrator", "9999", password="taifa-admin-123", superuser=True)
+        user("jane", "Jane W.", "Waiter", "1111")
+        user("peter", "Peter K.", "Waiter", "2222")
+        user("sam", "Sam O.", "Storekeeper", "3333")
 
         device = Device.objects.create(branch=branch, code="P01", name="Bar POS 1", default_location=counter)
         code = issue_registration_code(device, hours=24 * 30)
         self.stdout.write(self.style.SUCCESS(
             "\nDemo data created.\n"
-            "  Back-office /admin:  admin / taifa-admin-123   (manager: grace / taifa-manager-123)\n"
-            "  POS PINs:            Jane 1111 (cashier) · Peter 2222 (bar) · Grace 1234 (manager) · Sam 3333\n"
+            "  Back-office /admin:  admin / taifa-admin-123\n"
+            "  POS PINs:            Jane 1111 (waiter) · Peter 2222 (waiter) · Sam 3333 (storekeeper) · Admin 9999\n"
             f"  Device registration code for 'Bar POS 1': {code}\n"
             "  (Demo credentials — change them before real use.)"))

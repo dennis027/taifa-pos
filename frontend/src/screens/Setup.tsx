@@ -33,7 +33,7 @@ export default function Setup() {
         <div className="stat-icon" style={{ background: "var(--ic-blue)" }}><MonitorSmartphone size={22} /></div>
         <div>
           <h1>Register this device</h1>
-          <div className="muted" style={{ marginTop: 6 }}>A manager issues a code in the back-office under <b>Devices → Issue registration code</b>.</div>
+          <div className="muted" style={{ marginTop: 6 }}>An administrator issues a code in the back-office under <b>Devices → Issue registration code</b>.</div>
         </div>
         <label>Branch hub address<input value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></label>
         <label>Registration code

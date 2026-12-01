@@ -112,7 +112,7 @@ def test_offline_manager_approval_is_verified_server_side(world, device_client):
     order_id, events = sale_events(w, qty=1)
     push(device_client, events)
     approval_id = str(uuid7())
-    # Cashier (not a manager) "approves" — must be flagged.
+    # A waiter (not an administrator) "approves" — must be flagged.
     bad = event(w, "approval.granted", {"approval_id": approval_id, "permission_code": "sales.void_line",
                                         "approved_by": str(w.cashier.pk), "reason": "test"})
     r = push(device_client, [bad])

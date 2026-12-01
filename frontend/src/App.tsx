@@ -31,7 +31,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: "Sell", items: [
     { id: "pos", label: "Point of sale", title: "Point of sale", icon: ShoppingCart, perm: "pos.access" },
     { id: "orders", label: "Open orders", title: "Open orders", icon: ClipboardList, perm: "pos.access" },
-    { id: "shift", label: "My shift", title: "Cashier shift", icon: Wallet, perm: "cash.open_shift" },
+    { id: "shift", label: "My shift", title: "My shift", icon: Wallet, perm: "cash.open_shift" },
   ] },
   { title: "Stock", items: [
     { id: "stock", label: "Stock levels", title: "Stock levels", icon: Warehouse, perm: "inventory.view" },

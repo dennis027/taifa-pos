@@ -10,13 +10,9 @@ import { syncState, toast } from "../lib/store";
 
 const role = (u: User) => {
   const p = u.permissions;
-  if ("admin.users" in p) return "Administrator";
-  if ("cash.review_shift" in p && "catalog.manage" in p) return "Manager";
-  if ("reports.view" in p) return "Accountant";
-  if ("inventory.receive" in p) return "Storekeeper";
-  if ("sales.take_payment" in p && "inventory.count" in p) return "Bar attendant";
-  if ("sales.take_payment" in p) return "Cashier";
+  if ("admin.users" in p || "cash.review_shift" in p) return "Administrator";
   if ("pos.access" in p) return "Waiter";
+  if ("inventory.receive" in p || "inventory.count" in p) return "Storekeeper";
   return "Staff";
 };
 

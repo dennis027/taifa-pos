@@ -112,10 +112,10 @@ export function ApprovalHost() {
     }
   };
   return (
-    <Modal title="🔒 Manager approval required" onClose={() => close(null)}>
+    <Modal title="🔒 Admin approval required" onClose={() => close(null)}>
       <div><b>{req.action}</b><div className="muted">Requires permission “{req.permission}”</div></div>
       <label>Reason<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. customer changed mind" autoFocus /></label>
-      {!managers.length && <div className="warn">No other user on this device can approve this. Managers must log in here once while online.</div>}
+      {!managers.length && <div className="warn">No other user on this device can approve this. An administrator must log in here once while online.</div>}
       <div className="seg">
         {managers.map((m) => <button key={m.id} className={who?.id === m.id ? "on" : ""} onClick={() => setWho(m)}>{m.name}</button>)}
       </div>

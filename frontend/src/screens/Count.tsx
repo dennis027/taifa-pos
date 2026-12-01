@@ -32,7 +32,7 @@ export default function Count() {
   const open = async (id: string) => setActive(await api<Session>(`inventory/sessions/${id}/`));
   return (
     <div className="page"><div className="col">
-      <PageHeader title="Stock counts" sub="Blind opening, closing and spot counts. Counters never see expected quantities; a manager reviews variances and approves adjustments." />
+      <PageHeader title="Stock counts" sub="Blind opening, closing and spot counts. Counters never see expected quantities; an administrator reviews variances and approves adjustments." />
       {err && <div className="bad">{err}</div>}
       <div className="panel col">
         <h3>Start a count</h3>
@@ -105,7 +105,7 @@ function CountEntry({ s, onDone }: { s: Session; onDone: () => void }) {
 function Variance({ s, onDone }: { s: Session; onDone: () => void }) {
   const [expl, setExpl] = useState<Record<string, string>>({});
   if (!s.lines || s.lines[0]?.expected === undefined) {
-    return <Modal title="Count submitted" onClose={onDone}><div>This count is awaiting manager review. Expected quantities are only visible to approvers.</div></Modal>;
+    return <Modal title="Count submitted" onClose={onDone}><div>This count is awaiting admin review. Expected quantities are only visible to approvers.</div></Modal>;
   }
   const review = async (approve: boolean) => {
     try {

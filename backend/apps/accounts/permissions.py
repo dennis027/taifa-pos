@@ -38,24 +38,26 @@ PERMISSIONS: dict[str, str] = {
 ALL = list(PERMISSIONS)
 
 DEFAULT_ROLES: dict[str, dict[str, float | None]] = {
-    "Super Administrator": {code: None for code in ALL},
-    "Business Manager": {code: None for code in ALL if not code.startswith("admin.")}
-    | {"admin.devices": None},
+    # Full control: back-office, approvals (voids, big discounts, cash drops), shift and count reviews, reports.
+    "Administrator": {code: None for code in ALL},
+    # Takes orders and payments at the POS and runs their own cash shift. Discounts up to 5% without approval.
+    "Waiter": {
+        "pos.access": None, "sales.take_payment": None, "sales.discount": 5,
+        "cash.open_shift": None, "inventory.view": None,
+    },
+    # Records stock: deliveries, wastage, stock counts and transfers.
     "Storekeeper": {
         "inventory.view": None, "inventory.receive": None, "inventory.wastage": None,
         "inventory.count": None, "inventory.transfer": None,
     },
-    "Cashier": {
-        "pos.access": None, "sales.take_payment": None, "sales.discount": 5,
-        "cash.open_shift": None, "inventory.view": None,
-    },
-    "Bar Attendant": {
-        "pos.access": None, "sales.take_payment": None, "cash.open_shift": None,
-        "inventory.view": None, "inventory.wastage": None, "inventory.count": None,
-    },
-    "Waiter": {"pos.access": None},
-    "Kitchen Staff": {"inventory.view": None, "inventory.wastage": None},
-    "Accountant": {
-        "reports.view": None, "cash.review_shift": None, "sales.view_all": None, "inventory.view": None,
-    },
+}
+
+# Roles from earlier versions -> the role their users move to (taifa_seed --consolidate-roles).
+LEGACY_ROLES: dict[str, str] = {
+    "Super Administrator": "Administrator",
+    "Business Manager": "Administrator",
+    "Accountant": "Administrator",
+    "Cashier": "Waiter",
+    "Bar Attendant": "Waiter",
+    "Kitchen Staff": "Storekeeper",
 }

@@ -30,11 +30,11 @@ export default function Wastage() {
     const lines = rows.map((r) => ({ product_id: r.product.id, qty: String(toBase(r.product, Number(r.qty), r.unit)), qty_base: toBase(r.product, Number(r.qty), r.unit), reason: r.reason }));
     await emit([{ type: "wastage.recorded", payload: { wastage_id: uuidv7(), location_id: location, lines, note } }]);
     setRows([]); setNote("");
-    toast("Wastage recorded — stock reduced, awaiting manager review", "ok");
+    toast("Wastage recorded — stock reduced, awaiting admin review", "ok");
   };
   return (
     <div className="page"><div className="col" style={{ maxWidth: 820 }}>
-      <PageHeader title="Record wastage" sub="Spills, breakages, expired stock, comps and staff meals. Reduces stock — never counted as a sale. A manager reviews every entry."
+      <PageHeader title="Record wastage" sub="Spills, breakages, expired stock, comps and staff meals. Reduces stock — never counted as a sale. An administrator reviews every entry."
         actions={<select style={{ width: "auto", minWidth: 200 }} value={location} onChange={(e) => setLoc(e.target.value)} aria-label="Location">
           {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>} />

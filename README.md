@@ -46,17 +46,28 @@ cd frontend
 npm install && npm run dev                          # or: docker run --rm -it --network host -v $PWD:/app -w /app node:22-alpine sh -c "npm i && npm run dev"
 ```
 
-Open http://localhost:5173, enter the registration code, then log in as **Jane (PIN 1111)**. Go to *My shift* → open the shift, then sell.
+Open http://localhost:5173, enter the registration code, then log in as **Jane (waiter, PIN 1111)**. Go to *My shift* → open the shift, then sell.
 
 Demo users created by `taifa_seed --demo` (**demo credentials only — change them before real use**):
 
-| User | POS PIN | Back-office (`/admin/`) login |
-|---|---|---|
-| Jane W. — cashier | 1111 | — |
-| Peter K. — bar attendant | 2222 | — |
-| Grace M. — manager | 1234 | `grace` / `taifa-manager-123` |
-| Sam O. — storekeeper | 3333 | `sam` / `taifa-store-123` |
-| System Admin | 9999 | `admin` / `taifa-admin-123` |
+| User | Role | POS PIN | Back-office (`/admin/`) login |
+|---|---|---|---|
+| Jane W. | Waiter | 1111 | — |
+| Peter K. | Waiter | 2222 | — |
+| Sam O. | Storekeeper | 3333 | — |
+| System Admin | Administrator | 9999 | `admin` / `taifa-admin-123` |
+
+### Roles
+
+There are three roles. Each is a set of permissions an administrator can edit in `/admin/` → Roles.
+
+| Role | Can do |
+|---|---|
+| **Waiter** | Take orders and payments at the POS, open and close their own cash shift, give discounts up to 5%, view stock. |
+| **Storekeeper** | Record stock: receive deliveries, record wastage, do stock counts and transfers. |
+| **Administrator** | Everything, including approvals. The administrator enters their PIN on the waiter's device to approve voids after payment, discounts above 5%, complimentary items, cash drops and sales of out-of-stock items. They also review closed shifts, wastage and stock counts, and see reports and the back-office. |
+
+Upgrading from a version with the older roles (Cashier, Business Manager…)? Run `python manage.py taifa_seed --consolidate-roles` to move users onto the three roles and remove the old ones.
 
 ## Running a branch hub (Docker)
 
@@ -69,7 +80,7 @@ docker compose exec api python manage.py createsuperuser
 Set `DJANGO_CSRF_TRUSTED_ORIGINS` in `.env` to the exact address staff will type, including the port, e.g. `http://192.168.1.10:8080` (or `https://hub.taifa.local`). Separate several with commas. Without it, the admin login form is rejected with "CSRF verification failed".
 
 Then open `http://<hub-ip>:8080/admin/`:
-1. Create the **organization**. Default roles (Super Administrator, Business Manager, Storekeeper, Cashier, Bar Attendant, Waiter, Kitchen Staff, Accountant), a **VAT 16%** tax rate and the standard units (btl, crate, carton, ml, l, g, kg, pc, pack, plate) are created automatically. For an organization created before this existed, run `docker compose exec api python manage.py taifa_seed`.
+1. Create the **organization**. The three roles (Administrator, Waiter, Storekeeper), a **VAT 16%** tax rate and the standard units (btl, crate, carton, ml, l, g, kg, pc, pack, plate) are created automatically. For an organization created before this existed, run `docker compose exec api python manage.py taifa_seed`.
 2. Create the **branch**, its **departments** (Bar, Restaurant) and **stock locations** (Main Store, Bar Counter, Kitchen).
 3. Create **users**: give each one a POS PIN and assign a role for the branch (inline at the bottom of the user form).
 4. Create **product categories** (Beers, Spirits, Meals…), then **products** with their packaging (e.g. crate = 24 btl), servings (Bottle, Single tot…) and per-branch settings (sale location). Then add a **price list** for the branch with a price per serving. Menu items need a **recipe version**, activated from the recipe versions list.

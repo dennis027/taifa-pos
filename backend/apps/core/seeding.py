@@ -45,3 +45,23 @@ def seed_organization_defaults(org):
     seed_roles(org)
     if not TaxRate.objects.filter(organization=org).exists():
         TaxRate.objects.create(organization=org, name="VAT 16%", code="B", rate=Decimal("16"))
+
+
+def consolidate_roles(org) -> list[str]:
+    """Move users from legacy roles to the three standard roles, then delete the legacy roles."""
+    from apps.accounts.models import Role, UserBranchRole
+    from apps.accounts.permissions import LEGACY_ROLES
+
+    seed_roles(org)
+    targets = {r.name: r for r in Role.objects.filter(organization=org, name__in=set(LEGACY_ROLES.values()))}
+    moved = []
+    for old_name, new_name in LEGACY_ROLES.items():
+        old = Role.objects.filter(organization=org, name=old_name).first()
+        if old is None:
+            continue
+        for ubr in UserBranchRole.objects.filter(role=old):
+            UserBranchRole.objects.get_or_create(user_id=ubr.user_id, branch_id=ubr.branch_id, role=targets[new_name])
+            ubr.delete()
+            moved.append(f"{ubr.user} : {old_name} -> {new_name}")
+        old.delete()
+    return moved

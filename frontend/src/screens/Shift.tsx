@@ -124,7 +124,7 @@ export default function Shift() {
               <tr><td><b>Counted cash</b></td><td className="num"><b>{amt(counted)}</b></td></tr>
               <tr><td><b>Difference</b></td><td className={`num ${diff < 0 ? "bad" : diff > 0 ? "warn" : "ok"}`}><b>{diff < 0 ? "SHORT " : diff > 0 ? "OVER " : ""}{amt(diff)}</b></td></tr>
             </tbody></table>
-            <p className="muted" style={{ margin: 0 }}>Calculated from this device's records. The hub recalculates from all devices when the close syncs; a manager then reviews it.</p>
+            <p className="muted" style={{ margin: 0 }}>Calculated from this device's records. The hub recalculates from all devices when the close syncs; an administrator then reviews it.</p>
             {diff !== 0 && <label>Explain the difference (required)<textarea value={explanation} onChange={(ev) => setExplanation(ev.target.value)} /></label>}
             <div className="row">
               <button onClick={() => setStage("count")}>Recount</button>
@@ -137,7 +137,7 @@ export default function Shift() {
                 });
                 printHtml(zReport(shift, e, counted, explanation, user.name));
                 setDenoms({}); setStage("count"); setExplanation("");
-                toast("Shift closed — awaiting manager review", "ok");
+                toast("Shift closed — awaiting admin review", "ok");
               }}>Close shift & print Z-report</button>
             </div>
           </>
@@ -193,7 +193,7 @@ function ShiftReview({ onClose }: { onClose: () => void }) {
   const load = () => api<ShiftSummary[]>("cash/shifts/", { query: { status: "closed" } }).then(setRows).catch((e) => setErr(e.message));
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const decide = async (id: string, approve: boolean) => {
-    const note = approve ? "" : prompt("Why is this shift returned to the cashier?") ?? "";
+    const note = approve ? "" : prompt("Why is this shift returned to the waiter?") ?? "";
     try {
       await api(`cash/shifts/${id}/review/`, { body: { approve, note: note || (approve ? "Approved" : "") } });
       toast(approve ? "Shift approved" : "Shift returned", "ok");
@@ -211,7 +211,7 @@ function ShiftReview({ onClose }: { onClose: () => void }) {
           <div className="muted">Expected {s.expected_cash} · counted {s.counted_cash} · sales {s.sales_total} · voids {s.voids} · discounts {s.discounts}</div>
           <div className="muted">{s.payments.map((p) => `${p.method}${p.status !== "confirmed" ? ` (${p.status})` : ""} ${p.amount}`).join(" · ")}</div>
           {s.explanation && <div>“{s.explanation}”</div>}
-          <div className="row"><button className="danger" onClick={() => decide(s.shift_id, false)}>Return to cashier</button>
+          <div className="row"><button className="danger" onClick={() => decide(s.shift_id, false)}>Return to waiter</button>
             <button className="primary" onClick={() => decide(s.shift_id, true)}>Approve</button></div>
         </div>
       ))}
@@ -225,5 +225,5 @@ function zReport(shift: ShiftDoc, e: ReturnType<typeof localExpected>, counted: 
   <h1>Z-REPORT · SHIFT CLOSE</h1><div>${shift.number}<br>${cashier}<br>Opened ${new Date(shift.opened_at).toLocaleString()}<br>Closed ${new Date().toLocaleString()}</div><hr>
   <table>${r("Opening float", e.float)}${r("Cash sales", e.sales)}${r("Paid in", e.payIns)}${r("Expenses", -e.expenses)}${r("Withdrawals", -e.withdrawals)}
   ${r("EXPECTED", e.expected)}${r("COUNTED", counted)}${r("DIFFERENCE", counted - e.expected)}</table><hr>
-  ${explanation ? `<div>Explanation: ${explanation.replace(/</g, "&lt;")}</div>` : ""}<br><div>Cashier sign: __________</div><br><div>Manager sign: __________</div></body></html>`;
+  ${explanation ? `<div>Explanation: ${explanation.replace(/</g, "&lt;")}</div>` : ""}<br><div>Staff sign: __________</div><br><div>Admin sign: __________</div></body></html>`;
 }

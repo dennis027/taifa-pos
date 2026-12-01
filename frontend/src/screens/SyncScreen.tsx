@@ -48,7 +48,7 @@ export default function SyncScreen() {
       {rejected.length > 0 && (
         <div className="panel col">
           <h3 className="bad">Rejected by the server ({rejected.length})</h3>
-          <p className="muted" style={{ margin: 0 }}>These were not applied. They stay on this device until a manager reviews them — export diagnostics and send to support if unclear.</p>
+          <p className="muted" style={{ margin: 0 }}>These were not applied. They stay on this device until an administrator reviews them — export diagnostics and send to support if unclear.</p>
           {rejected.map((e) => <div key={e.event_id}><code>{e.type}</code> #{e.device_seq} · {new Date(e.occurred_at).toLocaleString()} — <span className="bad">{e.reason}</span></div>)}
         </div>
       )}
