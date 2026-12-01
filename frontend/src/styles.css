@@ -285,3 +285,4 @@ table.t th.num, table.t td.num { text-align: right; }
 .span-8 { grid-column: span 8; } .span-4 { grid-column: span 4; } .span-6 { grid-column: span 6; } .span-12 { grid-column: span 12; }
 @media (max-width: 1100px) { .span-8, .span-4, .span-6 { grid-column: span 12; } }
 .presets { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.menu button.bad { color: var(--bad); }
