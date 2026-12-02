@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
-import { PageHeader, SearchBox } from "../components/layout";
+import { AreaSwitch, PageHeader, SearchBox } from "../components/layout";
 import { toBase, UnitSelect } from "../components/QtyInput";
 import { db, type Product } from "../lib/db";
 import { emit } from "../lib/events";
@@ -35,9 +35,7 @@ export default function Wastage() {
   return (
     <div className="page"><div className="col" style={{ maxWidth: 820 }}>
       <PageHeader title="Record wastage" sub="Spills, breakages, expired stock, comps and staff meals. Reduces stock — never counted as a sale. An administrator reviews every entry."
-        actions={<select style={{ width: "auto", minWidth: 200 }} value={location} onChange={(e) => setLoc(e.target.value)} aria-label="Location">
-          {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>} />
+        actions={<AreaSwitch value={location} onChange={setLoc} areas={locations} />} />
       <div className="panel col">
         <SearchBox value={q} onChange={setQ} placeholder="Find a product to add…" />
         {matches.length > 0 && <div className="seg">{matches.map((p) => (

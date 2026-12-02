@@ -1,4 +1,4 @@
-import { Search as SearchIcon, type LucideIcon } from "lucide-react";
+import { Search as SearchIcon, UtensilsCrossed, Wine, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 export const initials = (name: string) =>
@@ -45,6 +45,22 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
           {i.label}{i.count !== undefined && <span className="count">{i.count}</span>}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Bar | Restaurant switch — one stock location per area. */
+export function AreaSwitch({ value, onChange, areas }: { value: string; onChange: (id: string) => void; areas: { id: string; name: string; kind: string }[] }) {
+  return (
+    <div className="area-switch" role="tablist" aria-label="Area">
+      {areas.map((a) => {
+        const Icon = a.kind === "kitchen" || a.kind === "restaurant" ? UtensilsCrossed : Wine;
+        return (
+          <button key={a.id} role="tab" aria-selected={value === a.id} className={value === a.id ? "on" : ""} onClick={() => onChange(a.id)}>
+            <Icon size={18} />{a.name}
+          </button>
+        );
+      })}
     </div>
   );
 }

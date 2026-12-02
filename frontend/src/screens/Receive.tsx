@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
-import { PageHeader, SearchBox } from "../components/layout";
+import { AreaSwitch, PageHeader, SearchBox } from "../components/layout";
 import { toBase, UnitSelect } from "../components/QtyInput";
 import { db, getMeta, nextCounter, type Product } from "../lib/db";
 import { emit } from "../lib/events";
@@ -19,7 +19,7 @@ export default function Receive() {
   const [q, setQ] = useState("");
   const [dn, setDn] = useState("");
   const [note, setNote] = useState("");
-  const location = loc || locations.find((l) => l.kind === "store")?.id || locations[0]?.id || "";
+  const location = loc || locations.find((l) => l.kind !== "kitchen")?.id || locations[0]?.id || "";
   const matches = q ? products.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || p.sku.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
   const total = rows.reduce((s, r) => s + Number(r.qty) * Number(r.cost || 0), 0);
   const upd = (i: number, patch: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -43,9 +43,7 @@ export default function Receive() {
   return (
     <div className="page"><div className="col" style={{ maxWidth: 900 }}>
       <PageHeader title="Receive goods" sub="Record a delivery (GRN). Quantities can be entered in crates, cartons or single units; cost updates the weighted average."
-        actions={<select style={{ width: "auto", minWidth: 200 }} value={location} onChange={(e) => setLoc(e.target.value)} aria-label="Location">
-          {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>} />
+        actions={<AreaSwitch value={location} onChange={setLoc} areas={locations} />} />
       <div className="panel col">
         <label>Supplier delivery note no.<input value={dn} onChange={(e) => setDn(e.target.value)} /></label>
         <SearchBox value={q} onChange={setQ} placeholder="Add a product…" />

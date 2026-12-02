@@ -286,3 +286,12 @@ table.t th.num, table.t td.num { text-align: right; }
 @media (max-width: 1100px) { .span-8, .span-4, .span-6 { grid-column: span 12; } }
 .presets { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .menu button.bad { color: var(--bad); }
+
+/* Bar | Restaurant switch */
+.area-switch { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.area-switch button { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; border: 0; background: transparent; color: var(--muted); padding: 0 16px; font-weight: 500; border-radius: 9px; }
+.area-switch button:hover:not(:disabled) { background: var(--hover); border: 0; }
+.area-switch button.on { background: var(--accent); color: #fff; font-weight: 600; box-shadow: var(--shadow); }
+.area-switch.wide { display: flex; } .area-switch.wide button { flex: 1; justify-content: center; }
+.field-label { font-size: .88em; color: var(--muted); font-weight: 500; }
+.pos-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .pos-top .search { flex: 1; min-width: 220px; }

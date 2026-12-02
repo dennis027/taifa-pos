@@ -1,7 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { CreditCard, Gift, Lock, Minus, PackageSearch, Percent, Plus, Printer, Search, ShoppingBasket, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Empty } from "../components/layout";
+import { AreaSwitch, Empty } from "../components/layout";
 import { Confirm, Modal, Prompt, requestApproval } from "../components/ui";
 import { db, getMeta, setMeta, type LineDoc, type OrderDoc, type Product, type Serving } from "../lib/db";
 import { amt, ksh, qtyStr } from "../lib/money";
@@ -35,6 +35,8 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
 
   const [order, setOrder] = useState<OrderDoc>(() => draftOrder());
   const [cat, setCat] = useState<string>("all");
+  const [areaPick, setAreaPick] = useState<string | null>(null);
+  const defLocKind = useLiveQuery(async () => (defLoc ? (await db.locations.get(defLoc))?.kind : undefined), [defLoc]);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [picker, setPicker] = useState<Product | null>(null);
@@ -63,14 +65,17 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
   const t = totals(order, rates);
   const committed = isCommitted(order);
   const sellable = products.filter((p) => p.is_active && p.kind !== "ingredient" && p.servings.some((s) => s.is_active && s.price));
+  const area = areaPick ?? (defLocKind === "kitchen" ? "restaurant" : "bar");
+  const catKind = useMemo(() => new Map(categories.map((c) => [c.id, c.department_kind === "restaurant" ? "restaurant" : "bar"])), [categories]);
+  const areaOf = (p: Product) => catKind.get(p.category_id ?? "") ?? "bar";
   const shown = sellable.filter((p) => {
     if (q) {
       const needle = q.toLowerCase();
       return p.name.toLowerCase().includes(needle) || p.sku.toLowerCase().includes(needle) || p.servings.some((s) => s.barcode === q);
     }
-    return cat === "all" || p.category_id === cat;
+    return areaOf(p) === area && (cat === "all" || p.category_id === cat);
   });
-  const usedCats = categories.filter((c) => sellable.some((p) => p.category_id === c.id)).sort((a, b) => a.sort - b.sort);
+  const usedCats = categories.filter((c) => catKind.get(c.id) === area && sellable.some((p) => p.category_id === c.id)).sort((a, b) => a.sort - b.sort);
 
   const run = async (fn: () => Promise<void>) => {
     if (busy.current) return;
@@ -154,8 +159,10 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
   return (
     <div className="pos">
       <section className="catalog">
-        <div className="row">
-          <div className="search" style={{ width: "100%" }}>
+        <div className="pos-top">
+          <AreaSwitch value={area} onChange={(a) => { setAreaPick(a); setCat("all"); setQ(""); }}
+            areas={[{ id: "bar", name: "Bar", kind: "bar" }, { id: "restaurant", name: "Restaurant", kind: "restaurant" }]} />
+          <div className="search">
             <input placeholder="Search products or scan a barcode…" value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && q) { const exact = shown.length === 1 ? shown[0] : null; if (exact) { tap(exact); setQ(""); } else scan(q); } }} />
             {q ? <button className="ghost icon" style={{ position: "absolute", right: 2, top: 2, minHeight: 42 }} onClick={() => setQ("")} aria-label="Clear search"><X size={18} /></button>

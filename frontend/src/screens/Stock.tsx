@@ -1,7 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { AlertTriangle, ArchiveRestore, Boxes, CloudUpload, MoreVertical, PackageX, Pencil, Plus, Trash2, Warehouse } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Card, Empty, Page, PageHeader, SearchBox, Stat, Stats, Tabs } from "../components/layout";
+import { AreaSwitch, Card, Empty, Page, PageHeader, SearchBox, Stat, Stats, Tabs } from "../components/layout";
 import { db, getMeta, type Product } from "../lib/db";
 import { describeQty, stockViews } from "../lib/stock";
 import { can, session, syncState } from "../lib/store";
@@ -69,9 +69,7 @@ export default function Stock() {
       <PageHeader title="Stock levels"
         sub={<>Confirmed by the hub at {lastPull ? new Date(lastPull).toLocaleTimeString() : "—"}, plus this device's unsynced changes. Other devices' unsynced sales aren't included while offline.</>}
         actions={<>
-          <select style={{ width: "auto", minWidth: 200 }} value={location} onChange={(e) => setLoc(e.target.value)} aria-label="Location">
-            {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
+          <AreaSwitch value={location} onChange={setLoc} areas={locations} />
           {manage && (
             <button className="primary" disabled={!manageReady} title={manageReady ? "" : "Needs a connection to the hub"} onClick={() => setDialog({ kind: "add" })}>
               <Plus size={18} />Add stock item

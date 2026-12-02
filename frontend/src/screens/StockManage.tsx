@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AreaSwitch } from "../components/layout";
 import { Modal } from "../components/ui";
 import { api } from "../lib/api";
 import type { Location, Product } from "../lib/db";
@@ -7,7 +8,7 @@ import { describeQty } from "../lib/stock";
 import { toast } from "../lib/store";
 import { syncNow } from "../lib/sync";
 
-interface Options { categories: { id: string; name: string }[]; units: { code: string; name: string; dimension: string }[]; locations: { id: string; name: string }[] }
+interface Options { categories: { id: string; name: string }[]; units: { code: string; name: string; dimension: string }[]; locations: { id: string; name: string; kind: string }[] }
 interface Serving { name: string; qty: string; price: string }
 
 const num = (v: string) => v.replace(/[^\d.]/g, "");
@@ -83,11 +84,10 @@ export function AddItemDialog({ defaultLocation, onClose }: { defaultLocation: s
               </select>
             </label>
             {f.category_id === "__new" && <label>New category name<input required value={f.new_category} onChange={(e) => set("new_category", e.target.value)} /></label>}
-            <label>Stored at
-              <select value={f.location_id} onChange={(e) => set("location_id", e.target.value)}>
-                {opt.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select>
-            </label>
+            <div className="col" style={{ gap: 6 }}>
+              <span className="field-label">Sold from</span>
+              <AreaSwitch value={f.location_id} onChange={(id) => set("location_id", id)} areas={opt.locations} />
+            </div>
           </div>
 
           <div className="panel col" style={{ background: "var(--panel-2)", boxShadow: "none" }}>
