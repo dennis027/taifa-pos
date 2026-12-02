@@ -71,6 +71,8 @@ There are three roles. Each is a set of permissions an administrator can edit in
 
 Upgrading from a version with the older roles (Cashier, Business Manager…)? Run `python manage.py taifa_seed --consolidate-roles` to move users onto the three roles and remove the old ones.
 
+Upgrading from a version with several stock locations (Main Store, Bar Counter 1, Kitchen…)? Run `python manage.py taifa_seed --single-locations` to merge them into one *Bar* and one *Restaurant* per branch. Stock is moved across with transfer movements, so the ledger keeps its history.
+
 ## Running a branch hub (Docker)
 
 ```bash
@@ -83,7 +85,7 @@ Set `DJANGO_CSRF_TRUSTED_ORIGINS` in `.env` to the exact address staff will type
 
 Then open `http://<hub-ip>:8080/admin/`:
 1. Create the **organization**. The three roles (Administrator, Waiter, Storekeeper), a **VAT 16%** tax rate and the standard units (btl, crate, carton, ml, l, g, kg, pc, pack, plate) are created automatically. For an organization created before this existed, run `docker compose exec api python manage.py taifa_seed`.
-2. Create the **branch**, its **departments** (Bar, Restaurant) and **stock locations** (Main Store, Bar Counter, Kitchen).
+2. Create the **branch**, its **departments** (Bar, Restaurant) and one **stock location** for each: *Bar* (kind counter) and *Restaurant* (kind kitchen). The app switches between them with the Bar | Restaurant toggle on the POS and stock screens.
 3. Create **users**: give each one a POS PIN and assign a role for the branch (inline at the bottom of the user form).
 4. Create **product categories** (Beers, Spirits, Meals…), then **products** with their packaging (e.g. crate = 24 btl), servings (Bottle, Single tot…) and per-branch settings (sale location). Then add a **price list** for the branch with a price per serving. Menu items need a **recipe version**, activated from the recipe versions list.
 5. Under **Devices**, add each tablet, use the *Issue registration code* action and enter the code on the tablet.

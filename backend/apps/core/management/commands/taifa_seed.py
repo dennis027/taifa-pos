@@ -17,7 +17,7 @@ from apps.catalog.models import (
 )
 from apps.core.devices import issue_registration_code
 from apps.core.models import Branch, Department, Device, Organization, StockLocation
-from apps.core.seeding import UNITS, consolidate_roles, seed_organization_defaults, seed_permissions, seed_roles, seed_units  # noqa: F401
+from apps.core.seeding import UNITS, consolidate_roles, seed_organization_defaults, simplify_locations, seed_permissions, seed_roles, seed_units  # noqa: F401
 from apps.inventory.models import MovementType
 from apps.inventory.services import MovementSpec, post_movements
 
@@ -28,9 +28,11 @@ class Command(BaseCommand):
         parser.add_argument("--demo", action="store_true")
         parser.add_argument("--consolidate-roles", action="store_true", dest="consolidate",
                             help="Move users from legacy roles (Cashier, Manager, ...) to Waiter/Storekeeper/Administrator")
+        parser.add_argument("--single-locations", action="store_true", dest="single_locations",
+                            help="Merge stock locations so each branch has one Bar and one Restaurant")
 
     @transaction.atomic
-    def handle(self, *args, demo=False, consolidate=False, **opts):
+    def handle(self, *args, demo=False, consolidate=False, single_locations=False, **opts):
         seed_permissions()
         seed_units()
         for org in Organization.objects.all():
@@ -38,6 +40,10 @@ class Command(BaseCommand):
             if consolidate:
                 for line in consolidate_roles(org):
                     self.stdout.write(f"  {org.name}: {line}")
+            if single_locations:
+                for branch in org.branches.all():
+                    for line in simplify_locations(branch):
+                        self.stdout.write(f"  {line}")
         if demo:
             self.demo()
         self.stdout.write(self.style.SUCCESS("Seed complete"))
@@ -52,9 +58,8 @@ class Command(BaseCommand):
                                        phone="0700 000 000", business_day_cutoff=time(6, 0), mpesa_till="174379")
         bar = Department.objects.create(branch=branch, kind="bar", name="Bar")
         rest = Department.objects.create(branch=branch, kind="restaurant", name="Restaurant")
-        store = StockLocation.objects.create(department=bar, name="Main Store", kind="store", allows_sales=False)
-        counter = StockLocation.objects.create(department=bar, name="Bar Counter 1", kind="counter")
-        kitchen = StockLocation.objects.create(department=rest, name="Kitchen", kind="kitchen")
+        counter = StockLocation.objects.create(department=bar, name="Bar", kind="counter")
+        kitchen = StockLocation.objects.create(department=rest, name="Restaurant", kind="kitchen")
 
         units = {c: Unit.objects.get_or_create(code=c, defaults={"name": n, "dimension": d})[0] for c, n, d in UNITS}
         seed_organization_defaults(org)

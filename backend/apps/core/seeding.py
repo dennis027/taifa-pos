@@ -65,3 +65,46 @@ def consolidate_roles(org) -> list[str]:
             moved.append(f"{ubr.user} : {old_name} -> {new_name}")
         old.delete()
     return moved
+
+
+def simplify_locations(branch) -> list[str]:
+    """Keep one stock location per department, named after it ("Bar", "Restaurant").
+
+    Stock held at any other location in the department is moved in with transfer movements (the ledger keeps
+    the history), products and devices are re-pointed, and the extra locations are deactivated.
+    """
+    from django.utils import timezone
+
+    from apps.catalog.models import BranchProduct
+    from apps.inventory.models import InventoryBalance, MovementType
+    from apps.inventory.services import MovementSpec, post_movements
+
+    from .models import Device, StockLocation
+
+    out, now = [], timezone.now()
+    for dept in branch.departments.all():
+        locs = list(StockLocation.objects.filter(department=dept, is_active=True))
+        if not locs:
+            continue
+        rank = {"counter": 0, "kitchen": 0, "store": 2, "transit": 3}
+        main = min(locs, key=lambda l: (not l.allows_sales, rank.get(l.kind, 1), l.created_at))
+        if main.name != dept.name or not main.allows_sales:
+            out.append(f"{branch.code}: '{main.name}' renamed to '{dept.name}'")
+            main.name, main.allows_sales = dept.name, True
+            main.save(update_fields=["name", "allows_sales", "updated_at"])
+        for loc in locs:
+            if loc.pk == main.pk:
+                continue
+            specs = []
+            for bal in InventoryBalance.objects.filter(location=loc).exclude(qty_on_hand=0).select_related("product"):
+                specs += [MovementSpec(loc, bal.product, MovementType.TRANSFER_OUT, -bal.qty_on_hand, note=f"Merged into {main.name}"),
+                          MovementSpec(main, bal.product, MovementType.TRANSFER_IN, bal.qty_on_hand, note=f"Merged from {loc.name}")]
+            if specs:
+                post_movements(specs, branch=branch, business_day=branch.business_day_for(now), occurred_at=now,
+                               source_type="location_merge", source_id=loc.pk)
+            BranchProduct.objects.filter(sale_location=loc).update(sale_location=main, updated_at=now)
+            Device.objects.filter(default_location=loc).update(default_location=main, updated_at=now)
+            loc.is_active = False
+            loc.save(update_fields=["is_active", "updated_at"])
+            out.append(f"{branch.code}: '{loc.name}' merged into '{main.name}' ({len(specs) // 2} items moved)")
+    return out

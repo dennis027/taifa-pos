@@ -81,3 +81,26 @@ def test_set_stock_level_posts_audited_adjustment(world, admin_client):
     assert AuditLog.objects.filter(action="stock.adjusted", entity_id=pid).exists()
     assert admin_client.post(f"/api/catalog/products/{pid}/stock-level/",
                              {"location_id": str(world.counter.pk), "quantity": "40"}, format="json").status_code == 400
+
+
+def test_simplify_locations_merges_into_one_bar(world):
+    from apps.core.models import StockLocation
+    from apps.core.seeding import simplify_locations
+    from apps.inventory.models import MovementType
+    from apps.inventory.services import MovementSpec, post_movements
+    from django.utils import timezone
+
+    store = StockLocation.objects.create(department=world.bar, name="Main Store", kind="store", allows_sales=False)
+    post_movements([MovementSpec(store, world.tusker, MovementType.OPENING_BALANCE, Decimal("48")),
+                    MovementSpec(world.counter, world.tusker, MovementType.OPENING_BALANCE, Decimal("10"))],
+                   branch=world.branch, business_day=world.branch.business_day_for(), occurred_at=timezone.now(),
+                   source_type="test", source_id="t")
+    lines = simplify_locations(world.branch)
+    assert any("merged" in l for l in lines)
+    active = {l.name: l for l in StockLocation.objects.filter(branch=world.branch, is_active=True)}
+    assert set(active) == {"Bar", "Restaurant"}
+    assert active["Bar"].pk == world.counter.pk
+    assert InventoryBalance.objects.get(location=world.counter, product=world.tusker).qty_on_hand == 58
+    assert InventoryBalance.objects.get(location=store, product=world.tusker).qty_on_hand == 0
+    assert StockMovement.objects.filter(location=store, movement_type="transfer_out").count() == 1
+    assert simplify_locations(world.branch) == []  # idempotent
