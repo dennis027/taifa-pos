@@ -39,9 +39,9 @@ describe("ids", () => {
 
 describe("stock maths", () => {
   it("shows crates and bottles", () => {
-    expect(describeQty(tusker, 312)).toBe("13 crate");
-    expect(describeQty(tusker, 308)).toBe("12 crate + 20 btl");
-    expect(describeQty(gin, 4830)).toBe("6 btl + 330 ml");
+    expect(describeQty(tusker, 312)).toBe("13 crates");
+    expect(describeQty(tusker, 308)).toBe("12 crates + 20 bottles");
+    expect(describeQty(gin, 4830)).toBe("6 bottles + 330 ml");
   });
   it("business day follows the cut-off", () => {
     expect(businessDay("06:00", new Date(2026, 11, 5, 2, 30))).toBe("2026-12-04");

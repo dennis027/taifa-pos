@@ -1,14 +1,14 @@
-import { Plus, Trash2 } from "lucide-react";
+import { Beer, Carrot, ChevronDown, ChevronUp, Plus, Trash2, Wine } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AreaSwitch } from "../components/layout";
 import { Modal } from "../components/ui";
 import { api } from "../lib/api";
 import type { Location, Product } from "../lib/db";
-import { describeQty } from "../lib/stock";
+import { describeQty, unitWord } from "../lib/stock";
 import { toast } from "../lib/store";
 import { syncNow } from "../lib/sync";
 
-interface Options { categories: { id: string; name: string }[]; units: { code: string; name: string; dimension: string }[]; locations: { id: string; name: string; kind: string }[] }
+interface Options { categories: { id: string; name: string; department_kind: string }[]; units: { code: string; name: string; dimension: string }[]; locations: { id: string; name: string; kind: string }[] }
 interface Serving { name: string; qty: string; price: string }
 
 const num = (v: string) => v.replace(/[^\d.]/g, "");
@@ -24,24 +24,56 @@ async function refresh() {
 }
 
 /* ---------------- Add stock item ---------------- */
+type Preset = "bottles" | "spirits" | "ingredient";
+const PRESETS: Record<Preset, { label: string; hint: string; icon: typeof Beer; kind: string; base_unit: string; pack_unit: string; pack_size: string; servings: Serving[] }> = {
+  bottles: { label: "Bottles & cans", hint: "Beer, soda, water", icon: Beer, kind: "stock_item", base_unit: "btl", pack_unit: "crate", pack_size: "24", servings: SERVING_PRESETS.btl },
+  spirits: { label: "Spirits & wine", hint: "Sold by tot, glass or bottle", icon: Wine, kind: "stock_item", base_unit: "ml", pack_unit: "btl", pack_size: "750", servings: SERVING_PRESETS.ml },
+  ingredient: { label: "Kitchen ingredient", hint: "Used in meals, not sold alone", icon: Carrot, kind: "ingredient", base_unit: "g", pack_unit: "kg", pack_size: "1000", servings: [] },
+};
+
 export function AddItemDialog({ defaultLocation, onClose }: { defaultLocation: string; onClose: () => void }) {
   const [opt, setOpt] = useState<Options | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
+  const [preset, setPreset] = useState<Preset>("bottles");
   const [f, setF] = useState({
     name: "", kind: "stock_item", category_id: "", new_category: "", base_unit: "btl", pack_unit: "crate", pack_size: "24",
     location_id: defaultLocation, min_stock: "", opening_packs: "", opening_loose: "", cost_per_pack: "", sku: "",
   });
   const [servings, setServings] = useState<Serving[]>(SERVING_PRESETS.btl);
-  useEffect(() => {
-    api<Options>("catalog/options/").then((o) => { setOpt(o); setF((x) => ({ ...x, category_id: o.categories[0]?.id ?? "", location_id: x.location_id || o.locations[0]?.id || "" })); })
-      .catch((e) => setErr(e.message));
-  }, []);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const areaKind = (o: Options, locId: string) => (o.locations.find((l) => l.id === locId)?.kind === "kitchen" ? "restaurant" : "bar");
+  const catsFor = (o: Options, locId: string) => o.categories.filter((c) => c.department_kind === areaKind(o, locId));
+
+  useEffect(() => {
+    api<Options>("catalog/options/").then((o) => {
+      setOpt(o);
+      setF((x) => {
+        const loc = x.location_id || o.locations[0]?.id || "";
+        return { ...x, location_id: loc, category_id: catsFor(o, loc)[0]?.id ?? o.categories[0]?.id ?? "__new" };
+      });
+    }).catch((e) => setErr(e.message));
+  }, []);
+
+  const choose = (p: Preset) => {
+    const d = PRESETS[p];
+    setPreset(p);
+    setServings(d.servings.map((s) => ({ ...s })));
+    setF((x) => {
+      const loc = opt?.locations.find((l) => (p === "ingredient" ? l.kind === "kitchen" : l.kind !== "kitchen"))?.id ?? x.location_id;
+      const cat = opt ? catsFor(opt, loc).find((c) => p !== "spirits" || /spirit|wine/i.test(c.name)) ?? catsFor(opt, loc)[0] : undefined;
+      return { ...x, kind: d.kind, base_unit: d.base_unit, pack_unit: d.pack_unit, pack_size: d.pack_size, location_id: loc, category_id: cat?.id ?? "__new" };
+    });
+  };
+
   const packSize = f.pack_unit ? Number(f.pack_size || 0) : 0;
   const openingBase = Number(f.opening_packs || 0) * (packSize || 1) + Number(f.opening_loose || 0);
   const costPerBase = f.cost_per_pack ? Number(f.cost_per_pack) / (packSize || 1) : 0;
   const sellable = f.kind === "stock_item";
+  const unitName = (c: string) => opt?.units.find((u) => u.code === c)?.name.toLowerCase() ?? c;
+  const packWord = f.pack_unit ? `${unitName(f.pack_unit)}s` : unitName(f.base_unit) + "s";
+  const priced = !sellable || servings.some((s) => Number(s.price) > 0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,9 +84,9 @@ export function AddItemDialog({ defaultLocation, onClose }: { defaultLocation: s
         category_id: f.category_id === "__new" ? null : f.category_id, new_category: f.category_id === "__new" ? f.new_category : "",
         pack_unit: f.pack_unit || "", pack_size: f.pack_unit ? f.pack_size : "",
         min_stock: String(Number(f.min_stock || 0) * (packSize || 1)), cost_per_base: costPerBase.toFixed(4),
-        opening_qty: String(openingBase), servings: sellable ? servings : [],
+        opening_qty: String(openingBase), servings: sellable ? servings.filter((s) => Number(s.price) > 0) : [],
       } });
-      toast(`${f.name} added${openingBase ? ` with ${openingBase} ${f.base_unit} in stock` : ""}`, "ok");
+      toast(`${f.name} added`, "ok");
       await refresh();
       onClose();
     } catch (e) {
@@ -64,87 +96,114 @@ export function AddItemDialog({ defaultLocation, onClose }: { defaultLocation: s
     }
   };
 
-  const unitName = (c: string) => opt?.units.find((u) => u.code === c)?.name.toLowerCase() ?? c;
+  const cats = opt ? catsFor(opt, f.location_id) : [];
   return (
-    <Modal title="Add stock item" onClose={onClose} wide>
+    <Modal title="Add a new item" onClose={onClose} wide>
       {!opt ? <div className="muted">{err || "Loading…"}</div> : (
-        <form className="col" style={{ gap: 16 }} onSubmit={submit}>
+        <form className="col" style={{ gap: 18 }} onSubmit={submit}>
+          <div className="col" style={{ gap: 8 }}>
+            <span className="field-label">What are you adding?</span>
+            <div className="preset-grid">
+              {(Object.keys(PRESETS) as Preset[]).map((k) => {
+                const P = PRESETS[k];
+                return (
+                  <button type="button" key={k} className={`preset${preset === k ? " on" : ""}`} onClick={() => choose(k)} aria-pressed={preset === k}>
+                    <P.icon size={22} /><span><b>{P.label}</b><small>{P.hint}</small></span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid2">
-            <label>Item name<input autoFocus required value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Heineken 330ml" /></label>
-            <label>Type
-              <select value={f.kind} onChange={(e) => set("kind", e.target.value)}>
-                <option value="stock_item">Sold as-is (drinks, packaged items)</option>
-                <option value="ingredient">Ingredient (used in recipes, not sold)</option>
-              </select>
-            </label>
+            <label>Name<input autoFocus required value={f.name} onChange={(e) => set("name", e.target.value)}
+              placeholder={preset === "spirits" ? "e.g. Smirnoff Vodka 750ml" : preset === "ingredient" ? "e.g. Beef" : "e.g. Heineken 330ml"} /></label>
             <label>Category
               <select value={f.category_id} onChange={(e) => set("category_id", e.target.value)}>
-                {opt.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 <option value="__new">+ New category…</option>
               </select>
             </label>
             {f.category_id === "__new" && <label>New category name<input required value={f.new_category} onChange={(e) => set("new_category", e.target.value)} /></label>}
-            <div className="col" style={{ gap: 6 }}>
-              <span className="field-label">Sold from</span>
-              <AreaSwitch value={f.location_id} onChange={(id) => set("location_id", id)} areas={opt.locations} />
-            </div>
           </div>
 
-          <div className="panel col" style={{ background: "var(--panel-2)", boxShadow: "none" }}>
-            <h3>Units</h3>
+          {sellable && !more && (
             <div className="grid2">
-              <label>Counted in (smallest unit)
-                <select value={f.base_unit} onChange={(e) => { set("base_unit", e.target.value); if (SERVING_PRESETS[e.target.value]) setServings(SERVING_PRESETS[e.target.value]);
-                  if (e.target.value === "ml") { set("pack_unit", "btl"); set("pack_size", "750"); } }}>
-                  {opt.units.map((u) => <option key={u.code} value={u.code}>{u.name} ({u.code})</option>)}
-                </select>
-              </label>
-              <label>Bought / counted in packs of
-                <div className="row">
-                  <select value={f.pack_unit} onChange={(e) => set("pack_unit", e.target.value)} style={{ flex: 1 }}>
-                    <option value="">No pack</option>
-                    {opt.units.filter((u) => u.code !== f.base_unit).map((u) => <option key={u.code} value={u.code}>{u.name}</option>)}
-                  </select>
-                  {f.pack_unit && <input inputMode="decimal" style={{ width: 90 }} value={f.pack_size} onChange={(e) => set("pack_size", num(e.target.value))} aria-label="Pack size" />}
-                </div>
-              </label>
-            </div>
-            {f.pack_unit && <div className="muted small">1 {unitName(f.pack_unit)} = {f.pack_size || "?"} {f.base_unit}</div>}
-          </div>
-
-          <div className="grid2">
-            <label>Opening stock {f.pack_unit ? `(${unitName(f.pack_unit)}s)` : `(${f.base_unit})`}
-              <input inputMode="decimal" value={f.opening_packs} onChange={(e) => set("opening_packs", num(e.target.value))} placeholder="0" />
-            </label>
-            {f.pack_unit && <label>+ loose ({f.base_unit})<input inputMode="decimal" value={f.opening_loose} onChange={(e) => set("opening_loose", num(e.target.value))} placeholder="0" /></label>}
-            <label>Buying cost per {f.pack_unit ? unitName(f.pack_unit) : f.base_unit} (KSh)
-              <input inputMode="decimal" value={f.cost_per_pack} onChange={(e) => set("cost_per_pack", num(e.target.value))} placeholder="e.g. 4,800" />
-            </label>
-            <label>Low-stock alert below ({f.pack_unit ? `${unitName(f.pack_unit)}s` : f.base_unit})
-              <input inputMode="decimal" value={f.min_stock} onChange={(e) => set("min_stock", num(e.target.value))} placeholder="e.g. 2" />
-            </label>
-          </div>
-
-          {sellable && (
-            <div className="panel col" style={{ background: "var(--panel-2)", boxShadow: "none" }}>
-              <div className="row"><h3 className="grow">Selling sizes & prices</h3>
-                <button type="button" onClick={() => setServings([...servings, { name: "", qty: "", price: "" }])}><Plus size={16} />Add size</button></div>
               {servings.map((s, i) => (
-                <div key={i} className="row wrap">
-                  <input style={{ flex: 2, minWidth: 140 }} value={s.name} placeholder="Name (e.g. Bottle)" onChange={(e) => setServings(servings.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} aria-label="Size name" />
-                  <input style={{ width: 110 }} inputMode="decimal" value={s.qty} placeholder={`qty (${f.base_unit})`} onChange={(e) => setServings(servings.map((x, j) => j === i ? { ...x, qty: num(e.target.value) } : x))} aria-label="Quantity per sale" />
-                  <input style={{ width: 130 }} inputMode="decimal" value={s.price} placeholder="Price KSh" onChange={(e) => setServings(servings.map((x, j) => j === i ? { ...x, price: num(e.target.value) } : x))} aria-label="Price" />
-                  {servings.length > 1 && <button type="button" className="ghost icon" onClick={() => setServings(servings.filter((_, j) => j !== i))} aria-label="Remove size"><Trash2 size={16} /></button>}
-                </div>
+                <label key={i}>{servings.length > 1 ? `Price — ${s.name}` : "Selling price"} (KSh)
+                  <input inputMode="decimal" required={servings.length === 1} value={s.price} placeholder={servings.length > 1 ? "Leave empty if not sold" : "e.g. 350"}
+                    onChange={(e) => setServings(servings.map((x, j) => j === i ? { ...x, price: num(e.target.value) } : x))} />
+                </label>
               ))}
-              <div className="muted small">Quantity is how much of the stock one sale uses, e.g. a 30 ml tot from a 750 ml bottle.</div>
             </div>
           )}
+
+          <div className="grid2">
+            <label>How many {packWord} do you have now?
+              <input inputMode="decimal" value={f.opening_packs} onChange={(e) => set("opening_packs", num(e.target.value))} placeholder="0" />
+            </label>
+            <label>Buying price per {f.pack_unit ? unitName(f.pack_unit) : unitName(f.base_unit)} (KSh)
+              <input inputMode="decimal" value={f.cost_per_pack} onChange={(e) => set("cost_per_pack", num(e.target.value))} placeholder="Optional" />
+            </label>
+          </div>
+
+          <button type="button" className="ghost" style={{ alignSelf: "flex-start" }} onClick={() => setMore(!more)} aria-expanded={more}>
+            {more ? <ChevronUp size={16} /> : <ChevronDown size={16} />}{more ? "Fewer options" : "More options"}
+          </button>
+
+          {more && (
+            <div className="col" style={{ gap: 16 }}>
+              <div className="grid2">
+                <div className="col" style={{ gap: 6 }}>
+                  <span className="field-label">Sold from</span>
+                  <AreaSwitch value={f.location_id} onChange={(id) => setF((x) => ({ ...x, location_id: id, category_id: catsFor(opt, id)[0]?.id ?? "__new" }))} areas={opt.locations} />
+                </div>
+                <label>Low-stock warning below ({packWord})
+                  <input inputMode="decimal" value={f.min_stock} onChange={(e) => set("min_stock", num(e.target.value))} placeholder="e.g. 2" />
+                </label>
+                <label>Smallest unit
+                  <select value={f.base_unit} onChange={(e) => set("base_unit", e.target.value)}>
+                    {opt.units.map((u) => <option key={u.code} value={u.code}>{u.name}</option>)}
+                  </select>
+                </label>
+                <label>Comes in packs of
+                  <div className="row">
+                    <select value={f.pack_unit} onChange={(e) => set("pack_unit", e.target.value)} style={{ flex: 1 }}>
+                      <option value="">No pack</option>
+                      {opt.units.filter((u) => u.code !== f.base_unit).map((u) => <option key={u.code} value={u.code}>{u.name}</option>)}
+                    </select>
+                    {f.pack_unit && <input inputMode="decimal" style={{ width: 90 }} value={f.pack_size} onChange={(e) => set("pack_size", num(e.target.value))} aria-label="Pack size" />}
+                  </div>
+                </label>
+                {f.pack_unit && <label>Extra loose {unitName(f.base_unit)}s on hand
+                  <input inputMode="decimal" value={f.opening_loose} onChange={(e) => set("opening_loose", num(e.target.value))} placeholder="0" /></label>}
+                <label>Item code (optional)<input value={f.sku} onChange={(e) => set("sku", e.target.value)} placeholder="Made automatically" /></label>
+              </div>
+              {f.pack_unit && <div className="muted small">1 {unitName(f.pack_unit)} = {f.pack_size || "?"} {unitName(f.base_unit)}s</div>}
+
+              {sellable && (
+                <div className="panel col" style={{ background: "var(--panel-2)", boxShadow: "none" }}>
+                  <div className="row"><h3 className="grow">Selling sizes & prices</h3>
+                    <button type="button" onClick={() => setServings([...servings, { name: "", qty: "", price: "" }])}><Plus size={16} />Add size</button></div>
+                  {servings.map((s, i) => (
+                    <div key={i} className="row wrap">
+                      <input style={{ flex: 2, minWidth: 140 }} value={s.name} placeholder="Name (e.g. Bottle)" onChange={(e) => setServings(servings.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} aria-label="Size name" />
+                      <input style={{ width: 110 }} inputMode="decimal" value={s.qty} placeholder={`uses (${f.base_unit})`} onChange={(e) => setServings(servings.map((x, j) => j === i ? { ...x, qty: num(e.target.value) } : x))} aria-label="Stock used per sale" />
+                      <input style={{ width: 130 }} inputMode="decimal" value={s.price} placeholder="Price KSh" onChange={(e) => setServings(servings.map((x, j) => j === i ? { ...x, price: num(e.target.value) } : x))} aria-label="Price" />
+                      {servings.length > 1 && <button type="button" className="ghost icon" onClick={() => setServings(servings.filter((_, j) => j !== i))} aria-label="Remove size"><Trash2 size={16} /></button>}
+                    </div>
+                  ))}
+                  <div className="muted small">The middle box is how much stock one sale uses, e.g. a 30 ml tot from a 750 ml bottle.</div>
+                </div>
+              )}
+            </div>
+          )}
+
           {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
           <div className="row">
-            <span className="muted small grow">{openingBase ? `Opening stock: ${openingBase} ${f.base_unit}` : "No opening stock — receive goods later."}</span>
+            <span className="grow" />
             <button type="button" onClick={onClose}>Cancel</button>
-            <button className="primary" disabled={busy || !f.name.trim()}>{busy ? "Saving…" : "Add item"}</button>
+            <button className="primary" disabled={busy || !f.name.trim() || !priced}>{busy ? "Saving…" : "Add item"}</button>
           </div>
         </form>
       )}
@@ -175,14 +234,14 @@ export function AdjustDialog({ product, location, current, onClose }: { product:
     <Modal title={`Adjust stock · ${product.name}`} onClose={onClose}>
       <div className="muted">At {location.name}: currently <b>{describeQty(product, current)}</b>. Enter what is actually there.</div>
       <div className="row">
-        {pack && <label className="grow">{pack.unit}s<input inputMode="decimal" value={packs} onChange={(e) => setPacks(num(e.target.value))} /></label>}
-        <label className="grow">{pack ? `+ loose ${product.base_unit}` : product.base_unit}<input inputMode="decimal" value={loose} onChange={(e) => setLoose(num(e.target.value))} /></label>
+        {pack && <label className="grow">{unitWord(pack.unit, 2)}<input inputMode="decimal" value={packs} onChange={(e) => setPacks(num(e.target.value))} /></label>}
+        <label className="grow">{pack ? `+ loose ${unitWord(product.base_unit, 2)}` : unitWord(product.base_unit, 2)}<input inputMode="decimal" value={loose} onChange={(e) => setLoose(num(e.target.value))} /></label>
       </div>
-      <div>New quantity: <b>{describeQty(product, target)}</b> <span className={diff < 0 ? "bad" : diff > 0 ? "ok" : "muted"}>({diff > 0 ? "+" : ""}{diff} {product.base_unit})</span></div>
-      <label>Reason (required — kept in the audit log)<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Recount after delivery, opening stock correction" /></label>
+      <div>New quantity: <b>{describeQty(product, target)}</b> <span className={diff < 0 ? "bad" : diff > 0 ? "ok" : "muted"}>({diff > 0 ? "+" : ""}{diff} {unitWord(product.base_unit, diff)})</span></div>
+      <label>Why are you changing it?<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Recount after delivery, opening stock correction" /></label>
       {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
-      <div className="muted small">For deliveries use <b>Receive goods</b>, and for breakages use <b>Wastage</b>, so reports show the right reason.</div>
-      <button className="primary" onClick={submit} disabled={busy || !reason.trim() || diff === 0}>{busy ? "Saving…" : "Save adjustment"}</button>
+      <div className="muted small">For deliveries use <b>New delivery</b>, and for breakages use <b>Spoilt & broken</b>.</div>
+      <button className="primary" onClick={submit} disabled={busy || !reason.trim() || diff === 0}>{busy ? "Saving…" : "Save"}</button>
     </Modal>
   );
 }
@@ -203,13 +262,13 @@ export function RemoveDialog({ product, onHand, onClose }: { product: Product; o
   };
   return (
     <Modal title={`Remove ${product.name}?`} onClose={onClose}>
-      <div>It will disappear from the POS and the stock list on every device.</div>
+      <div>It will no longer show when selling or in the stock list.</div>
       <ul className="muted" style={{ margin: 0, paddingLeft: 20 }}>
         <li>If it was never sold, received or counted, it is deleted completely.</li>
-        <li>Otherwise it is <b>archived</b>: its sales and stock history stay in reports and the audit log, and you can restore it from the Archived tab.</li>
-        {onHand !== 0 && <li className="warn">The remaining <b>{describeQty(product, onHand)}</b> will be written off as a stock adjustment.</li>}
+        <li>Otherwise its past sales stay in reports, and you can bring it back from the <b>Removed</b> tab.</li>
+        {onHand !== 0 && <li className="warn">The <b>{describeQty(product, onHand)}</b> left in stock will be cleared.</li>}
       </ul>
-      <label>Reason (required)<input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Discontinued, added by mistake" /></label>
+      <label>Why are you removing it?<input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Discontinued, added by mistake" /></label>
       {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
       <div className="row"><button className="grow" onClick={onClose}>Keep it</button>
         <button className="danger grow" disabled={busy || !reason.trim()} onClick={submit}><Trash2 size={16} />{busy ? "Removing…" : "Remove item"}</button></div>

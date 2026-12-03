@@ -58,18 +58,25 @@ export async function stockViews(): Promise<Map<string, StockView>> {
 }
 
 /** Display e.g. 312 btl with crate=24 → "13 crate"; 4830 ml with btl=750 → "6 btl + 330 ml". */
+const WORDS: Record<string, [string, string]> = {
+  btl: ["bottle", "bottles"], crate: ["crate", "crates"], carton: ["carton", "cartons"], pc: ["piece", "pieces"],
+  pack: ["pack", "packs"], plate: ["plate", "plates"],
+};
+/** "7 crates", "1 bottle", "90 ml" */
+export const unitWord = (unit: string, n: number) => (WORDS[unit] ? WORDS[unit][Math.abs(n) === 1 ? 0 : 1] : unit);
+
 export function describeQty(p: Product, qty: number): string {
   const packs = p.packagings.filter((k) => k.is_count_unit && Number(k.qty) > 1);
   const base = p.base_unit;
   const round = (n: number) => Math.round(n * 100) / 100;
-  if (!packs.length || qty < 0) return `${round(qty)} ${base}`;
+  if (!packs.length || qty < 0) return `${round(qty)} ${unitWord(base, round(qty))}`;
   const pack = packs.reduce((a, b) => (Number(a.qty) > Number(b.qty) ? a : b));
   const size = Number(pack.qty);
   const whole = Math.floor(qty / size);
   const rest = round(qty - whole * size);
   const parts: string[] = [];
-  if (whole) parts.push(`${whole} ${pack.unit}`);
-  if (rest || !parts.length) parts.push(`${rest} ${base}`);
+  if (whole) parts.push(`${whole} ${unitWord(pack.unit, whole)}`);
+  if (rest || !parts.length) parts.push(`${rest} ${unitWord(base, rest)}`);
   return parts.join(" + ");
 }
 

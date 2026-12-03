@@ -295,3 +295,9 @@ table.t th.num, table.t td.num { text-align: right; }
 .area-switch.wide { display: flex; } .area-switch.wide button { flex: 1; justify-content: center; }
 .field-label { font-size: .88em; color: var(--muted); font-weight: 500; }
 .pos-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .pos-top .search { flex: 1; min-width: 220px; }
+/* Add-item type picker */
+.preset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.preset { display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px; min-height: 64px; border-radius: 12px; }
+.preset span { display: grid; gap: 2px; } .preset small { color: var(--muted); font-weight: 400; }
+.preset.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.preset.on small { color: var(--accent); }
