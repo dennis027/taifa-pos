@@ -11,6 +11,7 @@ import { syncNow } from "../lib/sync";
 interface Options { categories: { id: string; name: string; department_kind: string }[]; units: { code: string; name: string; dimension: string }[]; locations: { id: string; name: string; kind: string }[] }
 interface Serving { name: string; qty: string; price: string }
 
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 const num = (v: string) => v.replace(/[^\d.]/g, "");
 const SERVING_PRESETS: Record<string, Serving[]> = {
   btl: [{ name: "Bottle", qty: "1", price: "" }],
@@ -211,12 +212,27 @@ export function AddItemDialog({ defaultLocation, onClose }: { defaultLocation: s
   );
 }
 
+/* ---------------- One-tap reason ---------------- */
+function ReasonPicker({ options, value, onChange }: { options: string[]; value: string; onChange: (v: string) => void }) {
+  const [other, setOther] = useState(false);
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <span className="field-label">Reason</span>
+      <div className="seg">
+        {options.map((o) => <button type="button" key={o} className={!other && value === o ? "on" : ""} onClick={() => { setOther(false); onChange(o); }}>{o}</button>)}
+        <button type="button" className={other ? "on" : ""} onClick={() => { setOther(true); onChange(""); }}>Other</button>
+      </div>
+      {other && <input autoFocus value={value} onChange={(e) => onChange(e.target.value)} placeholder="Type the reason" aria-label="Reason" />}
+    </div>
+  );
+}
+
 /* ---------------- Adjust quantity ---------------- */
 export function AdjustDialog({ product, location, current, onClose }: { product: Product; location: Location; current: number; onClose: () => void }) {
   const pack = product.packagings.filter((p) => p.is_count_unit && Number(p.qty) > 1).sort((a, b) => Number(b.qty) - Number(a.qty))[0];
   const [packs, setPacks] = useState(pack ? String(Math.floor(current / Number(pack.qty))) : "");
   const [loose, setLoose] = useState(String(Math.round((pack ? current % Number(pack.qty) : current) * 100) / 100));
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState("Counted it");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const target = (pack ? Number(packs || 0) * Number(pack.qty) : 0) + Number(loose || 0);
@@ -231,16 +247,16 @@ export function AdjustDialog({ product, location, current, onClose }: { product:
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (
-    <Modal title={`Adjust stock · ${product.name}`} onClose={onClose}>
-      <div className="muted">At {location.name}: currently <b>{describeQty(product, current)}</b>. Enter what is actually there.</div>
+    <Modal title={`Change quantity · ${product.name}`} onClose={onClose}>
+      <div className="muted">The system has <b>{describeQty(product, current)}</b>. How many are there really?</div>
       <div className="row">
-        {pack && <label className="grow">{unitWord(pack.unit, 2)}<input inputMode="decimal" value={packs} onChange={(e) => setPacks(num(e.target.value))} /></label>}
-        <label className="grow">{pack ? `+ loose ${unitWord(product.base_unit, 2)}` : unitWord(product.base_unit, 2)}<input inputMode="decimal" value={loose} onChange={(e) => setLoose(num(e.target.value))} /></label>
+        {pack && <label className="grow">{cap(unitWord(pack.unit, 2))}<input inputMode="decimal" value={packs} onChange={(e) => setPacks(num(e.target.value))} /></label>}
+        <label className="grow">{pack ? `+ Loose ${unitWord(product.base_unit, 2)}` : cap(unitWord(product.base_unit, 2))}<input inputMode="decimal" value={loose} onChange={(e) => setLoose(num(e.target.value))} /></label>
       </div>
-      <div>New quantity: <b>{describeQty(product, target)}</b> <span className={diff < 0 ? "bad" : diff > 0 ? "ok" : "muted"}>({diff > 0 ? "+" : ""}{diff} {unitWord(product.base_unit, diff)})</span></div>
-      <label>Why are you changing it?<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Recount after delivery, opening stock correction" /></label>
+      <div>New quantity: <b>{describeQty(product, target)}</b> {diff !== 0 && <span className={diff < 0 ? "bad" : "ok"}>({diff > 0 ? "+" : ""}{diff} {unitWord(product.base_unit, diff)})</span>}</div>
+      <ReasonPicker options={["Counted it", "Fixing a mistake", "New stock arrived"]} value={reason} onChange={setReason} />
+      {reason === "New stock arrived" && <div className="muted small">Tip: next time use <b>New delivery</b> — it also records what you paid, so profit in Reports is right.</div>}
       {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
-      <div className="muted small">For deliveries use <b>New delivery</b>, and for breakages use <b>Spoilt & broken</b>.</div>
       <button className="primary" onClick={submit} disabled={busy || !reason.trim() || diff === 0}>{busy ? "Saving…" : "Save"}</button>
     </Modal>
   );
@@ -248,14 +264,14 @@ export function AdjustDialog({ product, location, current, onClose }: { product:
 
 /* ---------------- Remove item ---------------- */
 export function RemoveDialog({ product, onHand, onClose }: { product: Product; onHand: number; onClose: () => void }) {
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState("Not selling it anymore");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const submit = async () => {
     setBusy(true); setErr("");
     try {
       const r = await api<{ result: string }>(`catalog/products/${product.id}/`, { method: "DELETE", body: { reason } });
-      toast(r.result === "deleted" ? `${product.name} deleted` : `${product.name} archived — history kept`, "ok");
+      toast(r.result === "deleted" ? `${product.name} deleted` : `${product.name} removed`, "ok");
       await refresh();
       onClose();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -268,7 +284,7 @@ export function RemoveDialog({ product, onHand, onClose }: { product: Product; o
         <li>Otherwise its past sales stay in reports, and you can bring it back from the <b>Removed</b> tab.</li>
         {onHand !== 0 && <li className="warn">The <b>{describeQty(product, onHand)}</b> left in stock will be cleared.</li>}
       </ul>
-      <label>Why are you removing it?<input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Discontinued, added by mistake" /></label>
+      <ReasonPicker options={["Not selling it anymore", "Added by mistake"]} value={reason} onChange={setReason} />
       {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
       <div className="row"><button className="grow" onClick={onClose}>Keep it</button>
         <button className="danger grow" disabled={busy || !reason.trim()} onClick={submit}><Trash2 size={16} />{busy ? "Removing…" : "Remove item"}</button></div>
