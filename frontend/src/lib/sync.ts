@@ -148,8 +148,10 @@ async function pull() {
     }
     if (data.full) await db.users.clear();
     for (const u of data.users) {
+      const before = await db.users.get(u.id);
       await db.users.put(u);
-      if (!u.is_active) await db.verifiers.delete(u.id); // revoked: remove offline login
+      // Deactivated, or PIN reset by an admin: forget the offline PIN check so the old PIN stops working.
+      if (!u.is_active || (before && before.pin_stamp !== u.pin_stamp)) await db.verifiers.delete(u.id);
     }
     await db.balances.clear();
     await db.balances.bulkPut(data.balances);

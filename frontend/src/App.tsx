@@ -2,7 +2,7 @@ import "@fontsource-variable/outfit";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   BarChart3, Bell, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardCheck, ClipboardList, Lock, Menu, Moon, PackageOpen,
-  RefreshCw, Settings, ShoppingCart, Sun, Trash2, Truck, Wallet, WifiOff, Warehouse, type LucideIcon,
+  RefreshCw, Settings, ShoppingCart, Sun, Users, Trash2, Truck, Wallet, WifiOff, Warehouse, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { initials } from "./components/layout";
@@ -19,11 +19,12 @@ import Receive from "./screens/Receive";
 import Reports from "./screens/Reports";
 import Setup from "./screens/Setup";
 import Shift from "./screens/Shift";
+import Staff from "./screens/Staff";
 import Stock from "./screens/Stock";
 import SyncScreen from "./screens/SyncScreen";
 import Wastage from "./screens/Wastage";
 
-type Screen = "reports" | "pos" | "orders" | "shift" | "stock" | "receive" | "wastage" | "count" | "sync";
+type Screen = "staff" | "reports" | "pos" | "orders" | "shift" | "stock" | "receive" | "wastage" | "count" | "sync";
 interface NavItem { id: Screen; label: string; title: string; icon: LucideIcon; perm?: string }
 const SECTIONS: { title: string; items: NavItem[] }[] = [
   { title: "Sell", items: [
@@ -39,6 +40,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
   ] },
   { title: "Manage", items: [
     { id: "reports", label: "Reports", title: "Reports", icon: BarChart3, perm: "reports.view" },
+    { id: "staff", label: "Staff", title: "Staff", icon: Users, perm: "admin.users" },
     { id: "sync", label: "Settings", title: "Settings", icon: Settings },
   ] },
 ];
@@ -108,6 +110,7 @@ export default function App() {
           {screen === "receive" && <Receive />}
           {screen === "count" && <Count />}
           {screen === "reports" && <Reports />}
+          {screen === "staff" && <Staff />}
           {screen === "sync" && <SyncScreen />}
         </main>
       </div>

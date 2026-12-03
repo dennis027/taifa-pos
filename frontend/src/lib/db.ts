@@ -54,6 +54,7 @@ export interface User {
   name: string;
   is_active: boolean;
   has_pin: boolean;
+  pin_stamp?: string;
   permissions: Record<string, string | null>;
 }
 export interface Verifier {
