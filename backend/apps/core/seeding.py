@@ -29,12 +29,14 @@ def seed_roles(org):
         seed_permissions()
     perms = {p.code: p for p in Permission.objects.all()}
     for name, codes in DEFAULT_ROLES.items():
-        role, created = Role.objects.get_or_create(organization=org, name=name)
-        if not created:
-            continue  # never overwrite roles an admin has customised
+        role, _ = Role.objects.get_or_create(organization=org, name=name)
+        # Add any default permission the role is missing; never remove or change ones already there,
+        # so an admin's customisations survive.
+        have = set(RolePermission.objects.filter(role=role).values_list("permission__code", flat=True))
         for code, limit in codes.items():
-            RolePermission.objects.create(role=role, permission=perms[code],
-                                          limit_value=None if limit is None else Decimal(str(limit)))
+            if code not in have:
+                RolePermission.objects.create(role=role, permission=perms[code],
+                                              limit_value=None if limit is None else Decimal(str(limit)))
 
 
 def seed_organization_defaults(org):

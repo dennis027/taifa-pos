@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from apps.accounts import staff as staff_views
 from apps.accounts import views as accounts
 from apps.cash import views as cash
 from apps.catalog import views as catalog
@@ -23,6 +24,8 @@ api = [
     path("auth/verify-pin/", accounts.verify_pin),
     path("auth/refresh/", TokenRefreshView.as_view()),
     path("auth/me/", accounts.me),
+    path("staff/", staff_views.staff),
+    path("staff/<uuid:pk>/", staff_views.staff_member),
     path("sync/push/", sync.push),
     path("sync/pull/", sync.pull),
     path("sync/alerts/", sync.alerts),

@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import User, effective_permissions
+from apps.accounts.staff import pin_stamp
 from apps.cash.models import CashierShift
 from apps.catalog.models import (
     BranchProduct, PriceList, PriceListItem, Product, ProductCategory, ProductPackaging, ProductServing,
@@ -117,7 +118,7 @@ def build_pull(device: Device, since: str | None) -> dict:
             continue
         out["users"].append({
             "id": str(u.pk), "username": u.username, "name": u.display_name(), "is_active": u.is_active,
-            "has_pin": bool(u.pin_hash), "permissions": {k: _s(v) for k, v in perms.items()},
+            "has_pin": bool(u.pin_hash), "pin_stamp": pin_stamp(u), "permissions": {k: _s(v) for k, v in perms.items()},
         })
 
     out["balances"] = [
