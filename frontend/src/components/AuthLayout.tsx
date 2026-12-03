@@ -8,7 +8,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <div className="brand"><div className="brand-mark">T</div>Taifa</div>
         <div className="col" style={{ gap: 18 }}>
           <h2>Bar & restaurant management that keeps selling when the internet doesn't.</h2>
-          <p>POS, stock, shifts and M-Pesa — every sale is saved on this device first and synced to the hub automatically.</p>
+          <p>POS, stock, shifts and M-Pesa — every sale is saved even when the internet is down.</p>
           <div className="col" style={{ gap: 12, marginTop: 12 }}>
             <div className="row"><WifiOff size={18} /> Works fully offline</div>
             <div className="row"><Zap size={18} /> Three taps to complete a sale</div>

@@ -35,7 +35,7 @@ export default function Setup() {
           <h1>Register this device</h1>
           <div className="muted" style={{ marginTop: 6 }}>An administrator issues a code in the back-office under <b>Devices → Issue registration code</b>.</div>
         </div>
-        <label>Branch hub address<input value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></label>
+        <label>Server address<input value={server} onChange={(e) => setServer(e.target.value)} inputMode="url" /></label>
         <label>Registration code
           <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoFocus placeholder="e.g. QSKYK8SS"
             style={{ letterSpacing: ".15em", fontWeight: 600 }} />

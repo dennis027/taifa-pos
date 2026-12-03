@@ -38,14 +38,14 @@ export default function Receive() {
         } });
     });
     setRows([]); setDn(""); setNote("");
-    toast("Goods received — stock updated", "ok");
+    toast("Delivery saved — stock updated", "ok");
   };
   return (
     <div className="page"><div className="col" style={{ maxWidth: 900 }}>
-      <PageHeader title="Receive goods" sub="Record a delivery (GRN). Quantities can be entered in crates, cartons or single units; cost updates the weighted average."
+      <PageHeader title="New delivery" sub="Add what the supplier brought — in crates, cartons or single bottles."
         actions={<AreaSwitch value={location} onChange={setLoc} areas={locations} />} />
       <div className="panel col">
-        <label>Supplier delivery note no.<input value={dn} onChange={(e) => setDn(e.target.value)} /></label>
+        <label>Delivery note number (optional)<input value={dn} onChange={(e) => setDn(e.target.value)} /></label>
         <SearchBox value={q} onChange={setQ} placeholder="Add a product…" />
         {matches.length > 0 && <div className="seg">{matches.map((p) => (
           <button key={p.id} onClick={() => { setRows([...rows, { product: p, qty: "1", unit: p.packagings.find((k) => k.is_purchase_unit)?.id.toString() ?? "", cost: "" }]); setQ(""); }}>{p.name}</button>

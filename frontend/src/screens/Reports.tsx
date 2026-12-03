@@ -107,12 +107,12 @@ export default function Reports() {
     return { k, revenue, gp, mix, deptRev, singleDay: data.days === 1 };
   }, [data]);
 
-  if (!jwt) return <Page><div className="panel">Analytics need a connection to the branch hub. Lock the screen and log in again while connected.</div></Page>;
+  if (!jwt) return <Page><div className="panel">Reports need a connection. Log out and back in once you are online.</div></Page>;
 
   const hourly = data ? data.hourly.map((h) => ({ x: String(h.hour), label: `${String(h.hour).padStart(2, "0")}:00`, value: Number(h.revenue) })) : [];
   return (
     <Page>
-      <PageHeader title="Analytics"
+      <PageHeader title="Reports"
         sub={data ? <>Business days {dayLabel(data.from, true)} – {dayLabel(data.to, true)}, compared with {dayLabel(data.previous.from)} – {dayLabel(data.previous.to)}.{loading && " Updating…"}</> : "Loading…"}
         actions={<button className="outline" onClick={csv} disabled={!range}><Download size={17} />Export CSV</button>} />
 

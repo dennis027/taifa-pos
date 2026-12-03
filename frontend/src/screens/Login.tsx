@@ -44,7 +44,7 @@ export default function Login() {
           <h1>{who ? `Welcome, ${who.name.replace(/\s*\(.*\)/, "")}` : "Who's working?"}</h1>
           <div className="row" style={{ marginTop: 8, gap: 10 }}>
             <span className="muted">{branch?.name}</span>
-            <span className={`badge ${online ? "ok" : "warn"}`}>{online ? <><Wifi size={13} /> Connected to hub</> : <><WifiOff size={13} /> Offline</>}</span>
+            <span className={`badge ${online ? "ok" : "warn"}`}>{online ? <><Wifi size={13} /> Online</> : <><WifiOff size={13} /> Offline</>}</span>
           </div>
         </div>
         {!who ? (
@@ -57,7 +57,7 @@ export default function Login() {
                 </button>
               ))}
             </div>
-            {!staff.length && <div className="muted">No staff downloaded yet. Connect to the hub and wait for sync.</div>}
+            {!staff.length && <div className="muted">No staff yet. Connect to the internet and wait a moment.</div>}
             {!online && <div className="muted small">Offline: only staff who have logged in on this device in the last 7 days can sign in.</div>}
           </>
         ) : (

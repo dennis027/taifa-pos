@@ -14,7 +14,7 @@ import { defaultLocationId, servingsAvailable, stockViews } from "../lib/stock";
 import { can, limitOf, session, toast } from "../lib/store";
 import PayDialog from "./PayDialog";
 
-const ORDER_TYPES: [string, string][] = [["walk_in", "Walk-in"], ["bar_counter", "Counter"], ["table", "Table"], ["takeaway", "Takeaway"]];
+const ORDER_TYPES: [string, string][] = [["walk_in", "Walk-in"], ["table", "Table"], ["takeaway", "Takeaway"]];
 
 /** Run `fn` with the user's own permission, or after a manager approval. Returns false if refused. */
 async function authorize(perm: string, action: string, subject: { type: string; id: string }): Promise<{ ok: boolean; approvalId?: string }> {
@@ -184,7 +184,7 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
                 <span className="sz">{p.servings.length > 1 ? `${p.servings.length} sizes` : def.name}</span>
                 <span className="pr">{ksh(Math.round(Number(def.price) * 100))}</span>
                 {avail !== null && (
-                  <span className={`st badge ${avail <= 0 ? "bad" : low ? "warn" : "ok"}`} title="Stock on this device (confirmed by hub + unsynced sales)">
+                  <span className={`st badge ${avail <= 0 ? "bad" : low ? "warn" : "ok"}`} title="Left in stock">
                     {avail <= 0 ? "Out of stock" : `≈ ${avail} left`}
                   </span>
                 )}
@@ -259,7 +259,7 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
           </div>
           {can("sales.take_payment") ? (
             !shift && can("cash.open_shift") ? (
-              <div className="badge warn" style={{ whiteSpace: "normal", padding: "10px 12px" }}>Open your shift (My shift) before taking payments.</div>
+              <div className="badge warn" style={{ whiteSpace: "normal", padding: "10px 12px" }}>Open your cash drawer (My cash) before taking payments.</div>
             ) : (
               <button className="primary big" disabled={t.total - t.paid - t.pending <= 0} onClick={() => setPaying(true)}>
                 <CreditCard size={20} />PAY {ksh(Math.max(t.total - t.paid - t.pending, 0))}

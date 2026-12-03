@@ -22,7 +22,7 @@ export default function Count() {
   const load = useCallback(() => api<Session[]>("inventory/sessions/").then((s) => { setSessions(s); setErr(""); }).catch((e) => setErr(e.message)), []);
   useEffect(() => { if (jwt) void load(); }, [jwt, load]);
 
-  if (!jwt) return <div className="page"><div className="panel">Stock counts need a connection to the branch hub. Lock and log in again while connected.</div></div>;
+  if (!jwt) return <div className="page"><div className="panel">Stock take needs a connection. Try again once you are back online.</div></div>;
   const start = async (location_id: string, kind: string) => {
     try {
       const s = await api<Session>("inventory/sessions/", { body: { location_id, kind } });
@@ -32,7 +32,7 @@ export default function Count() {
   const open = async (id: string) => setActive(await api<Session>(`inventory/sessions/${id}/`));
   return (
     <div className="page"><div className="col">
-      <PageHeader title="Stock counts" sub="Blind opening, closing and spot counts. Counters never see expected quantities; an administrator reviews variances and approves adjustments." />
+      <PageHeader title="Stock take" sub="Count what is on the shelf. An administrator checks the differences." />
       {err && <div className="bad">{err}</div>}
       <div className="panel col">
         <h3>Start a count</h3>

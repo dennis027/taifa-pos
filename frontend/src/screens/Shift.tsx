@@ -52,10 +52,10 @@ export default function Shift() {
   if (shift === undefined) {
     return (
       <div className="page"><div className="col" style={{ maxWidth: 820 }}>
-        <PageHeader title="Open your shift" sub={`${user.name} — count the opening float in the drawer, note by note.`} />
+        <PageHeader title="Start your day" sub="Count the change money in the drawer before you start selling." />
         <div className="col panel">
         <DenomCount value={denoms} onChange={setDenoms} />
-        <div style={{ fontSize: "1.3em" }}>Opening float: <b>{ksh(sumDenoms(denoms))}</b></div>
+        <div style={{ fontSize: "1.3em" }}>Change money: <b>{ksh(sumDenoms(denoms))}</b></div>
         <button className="primary big" onClick={async () => {
           const branch = await getMeta<Record<string, string> | null>("branch", null);
           const device = await getMeta<Record<string, string> | null>("device", null);
@@ -73,8 +73,8 @@ export default function Shift() {
           });
           setDenoms({});
           toast("Shift opened", "ok");
-        }}>Open shift</button>
-        {can("cash.review_shift") && <button onClick={() => setReview(true)}>Review closed shifts</button>}
+        }}>Open cash drawer</button>
+        {can("cash.review_shift") && <button onClick={() => setReview(true)}>Check closed drawers</button>}
         {review && <ShiftReview onClose={() => setReview(false)} />}
         </div>
       </div></div>
@@ -86,9 +86,9 @@ export default function Shift() {
   const diff = counted - e.expected;
   return (
     <div className="page"><div className="col" style={{ maxWidth: 820 }}>
-      <PageHeader title={`Shift ${shift.number}`} sub={`Opened ${new Date(shift.opened_at).toLocaleString()} · business day ${shift.business_day}`} />
+      <PageHeader title="My cash" sub={`Drawer opened ${new Date(shift.opened_at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`} />
       <Stats>
-        <Stat icon={Wallet} tone="blue" label="Opening float" value={amt(e.float)} />
+        <Stat icon={Wallet} tone="blue" label="Change money" value={amt(e.float)} />
         <Stat icon={Clock} tone="green" label="Open for" value={`${Math.floor((Date.now() - new Date(shift.opened_at).getTime()) / 3600000)} h ${Math.floor(((Date.now() - new Date(shift.opened_at).getTime()) / 60000) % 60)} m`} />
         <Stat icon={Banknote} tone="violet" label="Cash payments taken" value={(shift.movements ?? []).filter((m) => m.kind === "cash_sale").length} />
         <Stat icon={ArrowDownToLine} tone="amber" label="Drops & expenses" value={amt(e.expenses + e.withdrawals)} />
@@ -96,10 +96,10 @@ export default function Shift() {
       <div className="panel col">
         <h3>Drawer</h3>
         <div className="row wrap">
-          <button onClick={() => setCashOut("withdrawal")}>Cash drop / withdrawal</button>
-          <button onClick={() => setCashOut("expense")}>Pay expense from drawer</button>
+          <button onClick={() => setCashOut("withdrawal")}>Take cash out</button>
+          <button onClick={() => setCashOut("expense")}>Pay for something</button>
           <button onClick={() => setCashOut("pay_in")}>Cash pay-in</button>
-          {can("cash.review_shift") && <button onClick={() => setReview(true)}>Review closed shifts</button>}
+          {can("cash.review_shift") && <button onClick={() => setReview(true)}>Check closed drawers</button>}
         </div>
       </div>
 
@@ -115,7 +115,7 @@ export default function Shift() {
         ) : (
           <>
             <table className="t"><tbody>
-              <tr><td>Opening float</td><td className="num">{amt(e.float)}</td></tr>
+              <tr><td>Change money</td><td className="num">{amt(e.float)}</td></tr>
               <tr><td>+ Cash sales</td><td className="num">{amt(e.sales)}</td></tr>
               <tr><td>+ Cash paid in</td><td className="num">{amt(e.payIns)}</td></tr>
               <tr><td>− Expenses from drawer</td><td className="num">({amt(e.expenses)})</td></tr>
@@ -124,7 +124,7 @@ export default function Shift() {
               <tr><td><b>Counted cash</b></td><td className="num"><b>{amt(counted)}</b></td></tr>
               <tr><td><b>Difference</b></td><td className={`num ${diff < 0 ? "bad" : diff > 0 ? "warn" : "ok"}`}><b>{diff < 0 ? "SHORT " : diff > 0 ? "OVER " : ""}{amt(diff)}</b></td></tr>
             </tbody></table>
-            <p className="muted" style={{ margin: 0 }}>Calculated from this device's records. The hub recalculates from all devices when the close syncs; an administrator then reviews it.</p>
+            <p className="muted" style={{ margin: 0 }}>An administrator will check this.</p>
             {diff !== 0 && <label>Explain the difference (required)<textarea value={explanation} onChange={(ev) => setExplanation(ev.target.value)} /></label>}
             <div className="row">
               <button onClick={() => setStage("count")}>Recount</button>
@@ -137,8 +137,8 @@ export default function Shift() {
                 });
                 printHtml(zReport(shift, e, counted, explanation, user.name));
                 setDenoms({}); setStage("count"); setExplanation("");
-                toast("Shift closed — awaiting admin review", "ok");
-              }}>Close shift & print Z-report</button>
+                toast("Cash drawer closed", "ok");
+              }}>Close & print summary</button>
             </div>
           </>
         )}
@@ -202,7 +202,7 @@ function ShiftReview({ onClose }: { onClose: () => void }) {
   };
   return (
     <Modal title="Shifts awaiting review" onClose={onClose} wide>
-      {err && <div className="bad">{err} {session.get().jwt ? "" : "(log in while connected to the hub)"}</div>}
+      {err && <div className="bad">{err} {session.get().jwt ? "" : "(log in again while online)"}</div>}
       {rows?.length === 0 && <div className="muted">Nothing to review.</div>}
       {rows?.map((s) => (
         <div key={s.shift_id} className="panel col">

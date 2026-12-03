@@ -120,7 +120,7 @@ function MpesaPanel({ order, amountC, online, tillNo, busy, onConfirmed, onManua
       const r = await api<{ checkout_request_id: string }>("payments/mpesa/stk/", { body: { phone, amount: amountC / 100, account_reference: order.number.slice(-12) }, auth: "device" });
       setStk({ id: r.checkout_request_id, status: "pending", seconds: 0 });
     } catch (e) {
-      setErr(e instanceof NetworkError ? "No connection to the hub — use ‘Paid to till’ below" : (e as Error).message);
+      setErr(e instanceof NetworkError ? "No connection — use ‘Paid to till’ below" : (e as Error).message);
     }
   };
 

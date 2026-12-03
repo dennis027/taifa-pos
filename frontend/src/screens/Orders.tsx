@@ -36,7 +36,7 @@ export default function Orders({ onResume }: { onResume: (id: string) => void })
 
   return (
     <Page>
-      <PageHeader title="Open orders" sub="Tabs and tables still running at this branch — from every device, shared through the hub." />
+      <PageHeader title="Open bills" sub="Bills that have not been paid yet." />
       <Stats>
         <Stat icon={ClipboardList} tone="blue" label="Open orders" value={active.length} />
         <Stat icon={HandCoins} tone="pink" label="Outstanding" value={<>{amt(outstanding)}<small>KES</small></>} />
@@ -52,7 +52,7 @@ export default function Orders({ onResume }: { onResume: (id: string) => void })
             { id: "awaiting_verification", label: "M-Pesa pending", count: count("awaiting_verification") },
           ]} />
           <span className="grow" />
-          <SearchBox value={q} onChange={setQ} placeholder="Search table, name or order no." />
+          <SearchBox value={q} onChange={setQ} placeholder="Search table or name" />
         </div>
         {rows.length ? (
           <div style={{ overflowX: "auto" }}>
@@ -80,7 +80,7 @@ export default function Orders({ onResume }: { onResume: (id: string) => void })
             </table>
           </div>
         ) : (
-          <Empty icon={Receipt}>{active.length ? "No orders match this filter." : "No open orders right now."}</Empty>
+          <Empty icon={Receipt}>{active.length ? "No orders match this filter." : "No open bills right now."}</Empty>
         )}
       </Card>
     </Page>

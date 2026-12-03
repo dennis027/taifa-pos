@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { AlertTriangle, ArchiveRestore, Boxes, CloudUpload, MoreVertical, PackageX, Pencil, Plus, Trash2, Warehouse } from "lucide-react";
+import { AlertTriangle, ArchiveRestore, Boxes, MoreVertical, PackageX, Pencil, Plus, Trash2, Warehouse } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AreaSwitch, Card, Empty, Page, PageHeader, SearchBox, Stat, Stats, Tabs } from "../components/layout";
 import { db, getMeta, type Product } from "../lib/db";
@@ -8,7 +8,6 @@ import { can, session, syncState } from "../lib/store";
 import { AddItemDialog, AdjustDialog, RemoveDialog, restoreItem } from "./StockManage";
 
 type Filter = "all" | "low" | "out" | "archived";
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function RowMenu({ onAdjust, onRemove }: { onAdjust: () => void; onRemove: () => void }) {
   const [open, setOpen] = useState(false);
@@ -24,8 +23,8 @@ function RowMenu({ onAdjust, onRemove }: { onAdjust: () => void; onRemove: () =>
       <button className="ghost icon" onClick={() => setOpen(!open)} aria-label="Item actions" aria-haspopup="menu" aria-expanded={open}><MoreVertical size={18} /></button>
       {open && (
         <div className="menu" role="menu" style={{ minWidth: 200 }}>
-          <button role="menuitem" onClick={() => { setOpen(false); onAdjust(); }}><Pencil size={16} />Adjust quantity</button>
-          <button role="menuitem" className="bad" onClick={() => { setOpen(false); onRemove(); }}><Trash2 size={16} />Remove item</button>
+          <button role="menuitem" onClick={() => { setOpen(false); onAdjust(); }}><Pencil size={16} />Change quantity</button>
+          <button role="menuitem" className="bad" onClick={() => { setOpen(false); onRemove(); }}><Trash2 size={16} />Remove</button>
         </div>
       )}
     </div>
@@ -37,6 +36,8 @@ export default function Stock() {
   const online = syncState.use((s) => s.hubReachable);
   const products = useLiveQuery(() => db.products.toArray(), []) ?? [];
   const locations = useLiveQuery(() => db.locations.toArray(), []) ?? [];
+  const categories = useLiveQuery(() => db.categories.toArray(), []) ?? [];
+  const catName = new Map(categories.map((c) => [c.id, c.name]));
   const outbox = useLiveQuery(() => db.outbox.count(), []);
   const lastPull = useLiveQuery(() => getMeta<string>("lastPull", ""), [outbox]);
   const views = useLiveQuery(() => stockViews(), [outbox, lastPull]);
@@ -62,37 +63,34 @@ export default function Stock() {
   const archived = stockItems.filter((p) => !p.is_active).sort((a, b) => a.name.localeCompare(b.name));
   const match = (p: Product) => !q || p.name.toLowerCase().includes(q.toLowerCase()) || p.sku.toLowerCase().includes(q.toLowerCase());
   const rows = all.filter((r) => (filter === "all" || r.state === filter) && match(r.p));
-  const pendingItems = all.filter((r) => r.v.pending).length;
 
   return (
     <Page>
-      <PageHeader title="Stock levels"
-        sub={<>Confirmed by the hub at {lastPull ? new Date(lastPull).toLocaleTimeString() : "—"}, plus this device's unsynced changes. Other devices' unsynced sales aren't included while offline.</>}
+      <PageHeader title="Stock" sub={`What you have in the ${locationObj?.name ?? "bar"} right now.`}
         actions={<>
           <AreaSwitch value={location} onChange={setLoc} areas={locations} />
           {manage && (
-            <button className="primary" disabled={!manageReady} title={manageReady ? "" : "Needs a connection to the hub"} onClick={() => setDialog({ kind: "add" })}>
-              <Plus size={18} />Add stock item
+            <button className="primary" disabled={!manageReady} title={manageReady ? "" : "Needs a connection"} onClick={() => setDialog({ kind: "add" })}>
+              <Plus size={18} />Add item
             </button>
           )}
         </>} />
-      {manage && !manageReady && <div className="badge warn" style={{ padding: "8px 12px", whiteSpace: "normal" }}>Adding, adjusting and removing items needs a connection to the hub — lock and log in again while connected.</div>}
+      {manage && !manageReady && <div className="badge warn" style={{ padding: "8px 12px", whiteSpace: "normal" }}>You're offline. Adding or changing items works again once the connection is back.</div>}
       <Stats>
-        <Stat icon={Boxes} tone="blue" label="Items here" value={all.length} />
-        <Stat icon={AlertTriangle} tone="amber" label="Low stock" value={all.filter((r) => r.state === "low").length} />
-        <Stat icon={PackageX} tone="pink" label="Out of stock" value={all.filter((r) => r.state === "out").length} />
-        <Stat icon={CloudUpload} tone="violet" label="With unsynced changes" value={pendingItems} />
+        <Stat icon={Boxes} tone="blue" label="Items" value={all.length} />
+        <Stat icon={AlertTriangle} tone="amber" label="Running low" value={all.filter((r) => r.state === "low").length} />
+        <Stat icon={PackageX} tone="pink" label="Finished" value={all.filter((r) => r.state === "out").length} />
       </Stats>
       <Card pad={false}>
         <div className="card-head">
           <Tabs value={filter} onChange={setFilter} items={[
             { id: "all", label: "All", count: all.length },
-            { id: "low", label: "Low", count: all.filter((r) => r.state === "low").length },
-            { id: "out", label: "Out", count: all.filter((r) => r.state === "out").length },
-            ...(manage ? [{ id: "archived" as Filter, label: "Archived", count: archived.length }] : []),
+            { id: "low", label: "Running low", count: all.filter((r) => r.state === "low").length },
+            { id: "out", label: "Finished", count: all.filter((r) => r.state === "out").length },
+            ...(manage ? [{ id: "archived" as Filter, label: "Removed", count: archived.length }] : []),
           ]} />
           <span className="grow" />
-          <SearchBox value={q} onChange={setQ} placeholder="Search item or SKU" />
+          <SearchBox value={q} onChange={setQ} placeholder="Search" />
         </div>
         {filter === "archived" ? (
           archived.filter(match).length ? (
@@ -100,24 +98,21 @@ export default function Stock() {
               <tbody>{archived.filter(match).map((p) => (
                 <tr key={p.id}>
                   <td><div className="cell-main">{p.name}</div><div className="cell-sub">{p.sku}</div></td>
-                  <td><span className="badge">Archived — history kept</span></td>
+                  <td><span className="badge">Removed</span></td>
                   <td className="num"><button className="soft" disabled={!manageReady} onClick={() => void restoreItem(p)}><ArchiveRestore size={16} />Restore</button></td>
                 </tr>
               ))}</tbody></table>
-          ) : <Empty icon={Warehouse}>No archived items.</Empty>
+          ) : <Empty icon={Warehouse}>Nothing removed.</Empty>
         ) : rows.length ? (
           <div style={{ overflowX: "auto" }}>
             <table className="t">
-              <thead><tr><th>Item</th><th className="num hide-sm">Confirmed</th><th className="num hide-sm">Pending</th><th className="num">Available</th><th>In packs</th><th>Status</th>{manage && <th />}</tr></thead>
+              <thead><tr><th>Item</th><th>In stock</th><th>Status</th>{manage && <th />}</tr></thead>
               <tbody>
                 {rows.map(({ p, v, state }) => (
                   <tr key={p.id}>
-                    <td><div className="cell-main">{p.name}</div><div className="cell-sub">{p.sku} · {p.kind === "ingredient" ? "Ingredient" : "Stock item"}</div></td>
-                    <td className="num hide-sm">{r2(v.confirmed)} <span className="muted">{p.base_unit}</span></td>
-                    <td className={`num hide-sm ${v.pending ? "info" : "faint"}`}>{v.pending ? r2(v.pending) : "—"}</td>
-                    <td className="num"><span className="cell-main">{r2(v.available)}</span> <span className="muted">{p.base_unit}</span></td>
-                    <td>{describeQty(p, v.available)}</td>
-                    <td><span className={`badge ${state === "out" ? "bad" : state === "low" ? "warn" : "ok"}`}>{state === "out" ? "Out of stock" : state === "low" ? "Low" : "In stock"}</span></td>
+                    <td><div className="cell-main">{p.name}</div><div className="cell-sub">{catName.get(p.category_id) ?? ""}</div></td>
+                    <td className="cell-main">{v.available > 0 ? describeQty(p, v.available) : "None"}</td>
+                    <td><span className={`badge ${state === "out" ? "bad" : state === "low" ? "warn" : "ok"}`}>{state === "out" ? "Finished" : state === "low" ? "Running low" : "OK"}</span></td>
                     {manage && <td className="num">{manageReady && (
                       <RowMenu onAdjust={() => setDialog({ kind: "adjust", product: p, qty: v.confirmed })} onRemove={() => setDialog({ kind: "remove", product: p, qty: v.confirmed })} />
                     )}</td>}
@@ -126,7 +121,7 @@ export default function Stock() {
               </tbody>
             </table>
           </div>
-        ) : <Empty icon={Warehouse}>{all.length ? "No items match." : "No stock items at this location yet."}</Empty>}
+        ) : <Empty icon={Warehouse}>{all.length ? "No items match." : "Nothing here yet — tap Add item."}</Empty>}
       </Card>
       {dialog?.kind === "add" && <AddItemDialog defaultLocation={location} onClose={() => setDialog(null)} />}
       {dialog?.kind === "adjust" && locationObj && <AdjustDialog product={dialog.product} location={locationObj} current={dialog.qty} onClose={() => setDialog(null)} />}

@@ -29,7 +29,7 @@ export default function SyncScreen() {
   };
   return (
     <div className="page"><div className="col" style={{ maxWidth: 900 }}>
-      <PageHeader title="Sync & settings" sub={`${device?.name ?? "This device"} (${device?.code ?? "—"}) · ${server}`}
+      <PageHeader title="Settings" sub={`${device?.name ?? "This device"} (${device?.code ?? "—"}) · ${server}`}
         actions={<button className="primary" disabled={s.syncing} onClick={() => void syncNow()}>{s.syncing ? "Syncing…" : "Sync now"}</button>} />
       <Stats>
         <Stat icon={s.hubReachable ? Wifi : WifiOff} tone={s.hubReachable ? "green" : "amber"} label="Hub" value={s.hubReachable ? "Connected" : "Unreachable"} />
@@ -48,7 +48,7 @@ export default function SyncScreen() {
       {rejected.length > 0 && (
         <div className="panel col">
           <h3 className="bad">Rejected by the server ({rejected.length})</h3>
-          <p className="muted" style={{ margin: 0 }}>These were not applied. They stay on this device until an administrator reviews them — export diagnostics and send to support if unclear.</p>
+          <p className="muted" style={{ margin: 0 }}>These could not be saved. An administrator should look at them.</p>
           {rejected.map((e) => <div key={e.event_id}><code>{e.type}</code> #{e.device_seq} · {new Date(e.occurred_at).toLocaleString()} — <span className="bad">{e.reason}</span></div>)}
         </div>
       )}

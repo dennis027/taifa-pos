@@ -2,14 +2,13 @@ import "@fontsource-variable/outfit";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   BarChart3, Bell, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardCheck, ClipboardList, Lock, Menu, Moon, PackageOpen,
-  RefreshCw, ShoppingCart, Sun, Trash2, Truck, Wallet, WifiOff, Warehouse, type LucideIcon,
+  RefreshCw, Settings, ShoppingCart, Sun, Trash2, Truck, Wallet, WifiOff, Warehouse, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { initials } from "./components/layout";
 import { ApprovalHost, Toasts } from "./components/ui";
 import { logout } from "./lib/auth";
 import { db, getMeta } from "./lib/db";
-import { currentBusinessDay } from "./lib/orders";
 import { can, session, syncState } from "./lib/store";
 import { startSyncLoop, syncNow } from "./lib/sync";
 import Count from "./screens/Count";
@@ -27,19 +26,21 @@ import Wastage from "./screens/Wastage";
 type Screen = "reports" | "pos" | "orders" | "shift" | "stock" | "receive" | "wastage" | "count" | "sync";
 interface NavItem { id: Screen; label: string; title: string; icon: LucideIcon; perm?: string }
 const SECTIONS: { title: string; items: NavItem[] }[] = [
-  { title: "Overview", items: [{ id: "reports", label: "Analytics", title: "Analytics", icon: BarChart3, perm: "reports.view" }] },
   { title: "Sell", items: [
-    { id: "pos", label: "Point of sale", title: "Point of sale", icon: ShoppingCart, perm: "pos.access" },
-    { id: "orders", label: "Open orders", title: "Open orders", icon: ClipboardList, perm: "pos.access" },
-    { id: "shift", label: "My shift", title: "My shift", icon: Wallet, perm: "cash.open_shift" },
+    { id: "pos", label: "Sell", title: "Sell", icon: ShoppingCart, perm: "pos.access" },
+    { id: "orders", label: "Open bills", title: "Open bills", icon: ClipboardList, perm: "pos.access" },
+    { id: "shift", label: "My cash", title: "My cash", icon: Wallet, perm: "cash.open_shift" },
   ] },
   { title: "Stock", items: [
-    { id: "stock", label: "Stock levels", title: "Stock levels", icon: Warehouse, perm: "inventory.view" },
-    { id: "receive", label: "Receive goods", title: "Receive goods", icon: Truck, perm: "inventory.receive" },
-    { id: "wastage", label: "Wastage", title: "Wastage", icon: Trash2, perm: "inventory.wastage" },
-    { id: "count", label: "Stock counts", title: "Stock counts", icon: ClipboardCheck, perm: "inventory.count" },
+    { id: "stock", label: "Stock", title: "Stock", icon: Warehouse, perm: "inventory.view" },
+    { id: "receive", label: "New delivery", title: "New delivery", icon: Truck, perm: "inventory.receive" },
+    { id: "wastage", label: "Spoilt & broken", title: "Spoilt & broken", icon: Trash2, perm: "inventory.wastage" },
+    { id: "count", label: "Stock take", title: "Stock take", icon: ClipboardCheck, perm: "inventory.count" },
   ] },
-  { title: "System", items: [{ id: "sync", label: "Sync & settings", title: "Sync & settings", icon: RefreshCw }] },
+  { title: "Manage", items: [
+    { id: "reports", label: "Reports", title: "Reports", icon: BarChart3, perm: "reports.view" },
+    { id: "sync", label: "Settings", title: "Settings", icon: Settings },
+  ] },
 ];
 const ALL = SECTIONS.flatMap((s) => s.items);
 const IDLE_LOCK_MS = 5 * 60 * 1000;
@@ -157,7 +158,6 @@ function TopBar({ title, collapsed, onCollapse, onMenu, go }: { title: string; c
   const user = session.use((s) => s.user)!;
   const theme = session.use((s) => s.theme);
   const sync = syncState.use((s) => s);
-  const day = useLiveQuery(() => currentBusinessDay(), []);
   const shift = useLiveQuery(() => db.shifts.where("cashier_id").equals(user.id).filter((s) => s.status === "open").first(), [user.id]);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -169,12 +169,13 @@ function TopBar({ title, collapsed, onCollapse, onMenu, go }: { title: string; c
   }, [menu]);
 
   const state = sync.rejected
-    ? { cls: "bad", text: `${sync.rejected} sync issue${sync.rejected > 1 ? "s" : ""}` }
+    ? { cls: "bad", text: "Needs attention" }
     : !sync.hubReachable
-      ? { cls: "warn", text: `Offline · ${sync.pending} pending` }
+      ? { cls: "warn", text: "Offline" }
       : sync.pending
-        ? { cls: "", text: `Syncing · ${sync.pending}` }
-        : { cls: "ok", text: `Synced ${sync.lastSyncAt ? new Date(sync.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}` };
+        ? { cls: "", text: "Saving…" }
+        : { cls: "ok", text: "Online" };
+  const isAdmin = can("reports.view", user);
   const alerts = sync.openAlerts + sync.rejected;
   return (
     <header className="topbar">
@@ -184,17 +185,13 @@ function TopBar({ title, collapsed, onCollapse, onMenu, go }: { title: string; c
       </button>
       <h1>{title}</h1>
       <span className="grow" />
-      <button className={`chip ${state.cls} hide-sm`} onClick={() => { void syncNow(); go("sync"); }} title="Sync status — click to sync now">
+      <button className={`chip ${state.cls} hide-sm`} onClick={() => { void syncNow(); go("sync"); }} title={sync.pending ? `${sync.pending} change(s) waiting to be sent` : "Everything is saved"}>
         {sync.hubReachable ? <RefreshCw size={16} className={sync.syncing ? "spin" : ""} /> : <WifiOff size={16} />}
         {state.text}
       </button>
-      <span className="chip hide-sm" title="Business day">{day}</span>
-      <button className="icon" onClick={() => session.set({ theme: theme === "dark" ? "light" : "dark" })} aria-label="Toggle theme">
-        {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
-      </button>
-      <button className="icon bell" onClick={() => go("sync")} aria-label={`${alerts} alerts`}>
+      {isAdmin && <button className="icon bell" onClick={() => go("sync")} aria-label={`${alerts} alerts`}>
         <Bell size={19} />{alerts > 0 && <span className="dot-count">{alerts > 99 ? "99+" : alerts}</span>}
-      </button>
+      </button>}
       <div ref={menuRef} style={{ position: "relative" }}>
         <button className="user-chip" onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
           <span className="avatar">{initials(user.name)}</span>
@@ -205,10 +202,12 @@ function TopBar({ title, collapsed, onCollapse, onMenu, go }: { title: string; c
           <div className="menu" role="menu">
             <div style={{ padding: "10px 12px" }}>
               <div style={{ fontWeight: 600 }}>{user.name}</div>
-              <div className="muted small">{shift ? `Shift ${shift.number}` : "No open shift"}</div>
+              <div className="muted small">{shift ? "Cash drawer open" : "Cash drawer not open"}</div>
             </div>
-            <button role="menuitem" onClick={() => { setMenu(false); void syncNow(); }}><RefreshCw size={17} /> Sync now</button>
-            <button role="menuitem" onClick={() => { setMenu(false); lock(); }}><Lock size={17} /> Lock screen</button>
+            <button role="menuitem" onClick={() => session.set({ theme: theme === "dark" ? "light" : "dark" })}>
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />} {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
+            <button role="menuitem" onClick={() => { setMenu(false); lock(); }}><Lock size={17} /> Log out</button>
           </div>
         )}
       </div>
@@ -222,8 +221,8 @@ function OfflineNotice() {
   return (
     <div className="notice warn" role="status">
       <WifiOff size={18} className="warn" />
-      <span className="tag">Offline mode</span>
-      <span>Hub unreachable — sales, receipts, stock and shifts are saved on this device and sync automatically. M-Pesa STK and shared tabs are paused.</span>
+      <span className="tag">Offline</span>
+      <span>Keep working — everything is saved on this device and sent automatically when the connection is back.</span>
     </div>
   );
 }
