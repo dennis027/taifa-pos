@@ -37,16 +37,16 @@ export default function Count() {
       <div className="panel col">
         <h3>Start a count</h3>
         {locations.map((l) => (
-          <div key={l.id} className="row wrap"><span className="grow">{l.name}</span>
+          <div key={l.id} className="row wrap"><span className="grow" style={{ minWidth: 110, fontWeight: 600 }}>{l.name}</span>
             <button onClick={() => start(l.id, "opening")}>Opening</button>
             <button onClick={() => start(l.id, "closing")}>Closing</button>
             <button onClick={() => start(l.id, "spot")}>Spot check</button></div>
         ))}
       </div>
       <div className="panel" style={{ padding: 0, overflowX: "auto" }}>
-        <table className="t"><thead><tr><th>Day</th><th>Location</th><th>Kind</th><th>Counted by</th><th>Status</th><th /></tr></thead>
+        <table className="t"><thead><tr><th>Day</th><th>Location</th><th>Kind</th><th className="hide-sm">Counted by</th><th>Status</th><th /></tr></thead>
           <tbody>{sessions.map((s) => (
-            <tr key={s.id}><td>{s.business_day}</td><td>{s.location}</td><td>{s.kind}</td><td>{s.counted_by}</td>
+            <tr key={s.id}><td>{s.business_day}</td><td>{s.location}</td><td>{s.kind}</td><td className="hide-sm">{s.counted_by}</td>
               <td><span className={`badge ${s.status === "approved" ? "ok" : s.status === "rejected" ? "bad" : "warn"}`}>{s.status}</span></td>
               <td><button onClick={() => open(s.id)}>{s.status === "counting" ? "Continue" : s.status === "submitted" && can("inventory.count.approve") ? "Review" : "View"}</button></td></tr>
           ))}</tbody></table>

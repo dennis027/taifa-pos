@@ -57,7 +57,7 @@ export default function Orders({ onResume }: { onResume: (id: string) => void })
         {rows.length ? (
           <div style={{ overflowX: "auto" }}>
             <table className="t">
-              <thead><tr><th>Order</th><th>Served by</th><th className="hide-sm">Items</th><th>Open for</th><th>Status</th><th className="num">Balance</th><th /></tr></thead>
+              <thead><tr><th>Order</th><th className="hide-sm">Served by</th><th className="hide-sm">Items</th><th className="hide-sm">Open for</th><th>Status</th><th className="num">Balance</th><th className="hide-sm" /></tr></thead>
               <tbody>
                 {rows.map((o) => {
                   const t = totals(o);
@@ -66,13 +66,13 @@ export default function Orders({ onResume }: { onResume: (id: string) => void })
                   return (
                     <tr key={o.id} style={{ cursor: "pointer" }} onClick={() => onResume(o.id)}>
                       <td><div className="person"><span className="avatar soft">#{o.short_no}</span>
-                        <div><div className="cell-main" style={{ textTransform: "capitalize" }}>{where}</div><div className="cell-sub">{o.number}</div></div></div></td>
-                      <td><div className="person"><span className="avatar soft" style={{ width: 30, height: 30, fontSize: ".75em" }}>{initials(name(o.opened_by))}</span>{name(o.opened_by)}</div></td>
+                        <div><div className="cell-main" style={{ textTransform: "capitalize" }}>{where}</div><div className="cell-sub">{o.number}<span className="mobile-sm"> · {age(o.opened_at)}</span></div></div></div></td>
+                      <td className="hide-sm"><div className="person"><span className="avatar soft" style={{ width: 30, height: 30, fontSize: ".75em" }}>{initials(name(o.opened_by))}</span>{name(o.opened_by)}</div></td>
                       <td className="hide-sm">{o.lines.filter((l) => l.status === "active").length}</td>
-                      <td className="muted">{age(o.opened_at)}</td>
+                      <td className="muted hide-sm">{age(o.opened_at)}</td>
                       <td><span className={`badge ${tone}`}>{label}</span></td>
                       <td className="num"><div className="cell-main">{ksh(t.balance - t.pending)}</div><div className="cell-sub">of {amt(t.total)}</div></td>
-                      <td className="num"><button className="soft" onClick={(e) => { e.stopPropagation(); onResume(o.id); }}>Open <ArrowRight size={16} /></button></td>
+                      <td className="num hide-sm"><button className="soft" onClick={(e) => { e.stopPropagation(); onResume(o.id); }}>Open <ArrowRight size={16} /></button></td>
                     </tr>
                   );
                 })}

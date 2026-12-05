@@ -147,10 +147,10 @@ export default function Staff() {
   const row = (m: Member) => (
     <tr key={m.id} onClick={() => setEditing(m)} style={{ cursor: "pointer" }}>
       <td><div className="row" style={{ gap: 12 }}><span className="avatar">{initials(m.name)}</span>
-        <div><div className="cell-main">{m.name}</div><div className="cell-sub">{m.last_login ? `Last in ${new Date(m.last_login).toLocaleDateString()}` : "Not logged in yet"}</div></div></div></td>
-      <td>{roleLabel(m.role)}</td>
+        <div><div className="cell-main">{m.name}</div><div className="cell-sub"><span className="mobile-sm">{roleLabel(m.role)} · </span>{m.last_login ? `Last in ${new Date(m.last_login).toLocaleDateString()}` : "Not logged in yet"}</div></div></div></td>
+      <td className="hide-sm">{roleLabel(m.role)}</td>
       <td>{!m.is_active ? <span className="badge">Off</span> : m.locked ? <span className="badge warn">Locked</span> : !m.has_pin ? <span className="badge warn">No PIN</span> : <span className="badge ok">Active</span>}</td>
-      <td className="num"><button className="ghost icon" aria-label={`Edit ${m.name}`}><Pencil size={17} /></button></td>
+      <td className="num hide-sm"><button className="ghost icon" aria-label={`Edit ${m.name}`}><Pencil size={17} /></button></td>
     </tr>
   );
   return (
@@ -160,7 +160,7 @@ export default function Staff() {
       {err && <div className="badge bad" style={{ padding: "8px 12px" }}>{err}</div>}
       <Card pad={false}>
         {list === null ? <div className="muted" style={{ padding: 20 }}>Loading…</div> : active.length ? (
-          <table className="t"><thead><tr><th>Name</th><th>Job</th><th>Status</th><th /></tr></thead>
+          <table className="t"><thead><tr><th>Name</th><th className="hide-sm">Job</th><th>Status</th><th className="hide-sm" /></tr></thead>
             <tbody>{active.map(row)}</tbody></table>
         ) : <Empty icon={Users}>No staff yet — tap Add staff.</Empty>}
       </Card>

@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { CreditCard, Gift, Lock, Minus, PackageSearch, Percent, Plus, Printer, Search, ShoppingBasket, Trash2, UserRound, X } from "lucide-react";
+import { ChevronDown, ChevronUp, CreditCard, Gift, Lock, Minus, PackageSearch, Percent, Plus, Printer, Search, ShoppingBasket, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AreaSwitch, Empty } from "../components/layout";
 import { Confirm, Modal, Prompt, requestApproval } from "../components/ui";
@@ -41,6 +41,8 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
   const [sel, setSel] = useState<string | null>(null);
   const [picker, setPicker] = useState<Product | null>(null);
   const [paying, setPaying] = useState(false);
+  // Phones only: the order is a bar under the products until it is opened (see .pos.cart-open in styles.css).
+  const [cartOpen, setCartOpen] = useState(false);
   const [dialog, setDialog] = useState<null | "discount" | "void" | "cancel" | "table" | "customer">(null);
   const busy = useRef(false);
 
@@ -144,7 +146,8 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
     setOrder(await changeQty(order, l, qty, approvalId));
   });
 
-  const newOrder = () => { setOrder(draftOrder()); setSel(null); setQ(""); };
+  const newOrder = () => { setOrder(draftOrder()); setSel(null); setQ(""); setCartOpen(false); };
+  const itemCount = order.lines.filter((l) => l.status === "active").reduce((n, l) => n + Number(l.qty), 0);
   const afterPayment = async (o: OrderDoc) => {
     setPaying(false);
     setOrder(o);
@@ -157,7 +160,7 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
   };
 
   return (
-    <div className="pos">
+    <div className={`pos${cartOpen ? " cart-open" : ""}`}>
       <section className="catalog">
         <div className="pos-top">
           <AreaSwitch value={area} onChange={(a) => { setAreaPick(a); setCat("all"); setQ(""); }}
@@ -196,6 +199,14 @@ export default function POS({ resumeId, onResumed }: { resumeId: string | null; 
       </section>
 
       <aside className="cart">
+        <button className="cart-peek" onClick={() => setCartOpen(!cartOpen)} aria-expanded={cartOpen}>
+          <ShoppingBasket size={19} />
+          <span className="grow" style={{ textAlign: "left" }}>
+            {cartOpen ? "Back to products" : itemCount ? `${qtyStr(itemCount)} item${itemCount === 1 ? "" : "s"} · ${ksh(t.total)}` : "Order is empty"}
+          </span>
+          <span className="muted small">{cartOpen ? "" : "View order"}</span>
+          {cartOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+        </button>
         <div className="cart-head">
           <div className="row">
             <div className="grow">
