@@ -80,10 +80,15 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "taifa.wsgi.application"
 
+DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'db.sqlite3'}")
 DATABASES = {
     "default": dj_database_url.parse(
-        os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
-        conn_max_age=60,
+        DATABASE_URL,
+        conn_max_age=int(os.environ.get("DB_CONN_MAX_AGE", "60")),
+        # Neon suspends idle computes, which drops open connections: check before reuse.
+        conn_health_checks=True,
+        # Hosted Postgres (Neon) must use TLS; the LAN hub's own Postgres container does not.
+        ssl_require=DATABASE_URL.startswith("postgres") and env_bool("DATABASE_SSL_REQUIRE", False),
     )
 }
 
@@ -116,6 +121,8 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "COERCE_DECIMAL_TO_STRING": True,
+    # Reverse proxies in front of the API (Render: 1); login throttling keys on the client IP.
+    "NUM_PROXIES": int(os.environ.get("TRUSTED_PROXY_COUNT", "0")) or None,
 }
 
 SIMPLE_JWT = {
@@ -132,6 +139,10 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = env_bool("SECURE_COOKIES", True)
     CSRF_COOKIE_SECURE = env_bool("SECURE_COOKIES", True)
     SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# Behind a TLS-terminating proxy (Render), trust its X-Forwarded-Proto so Django knows requests are HTTPS.
+if int(os.environ.get("TRUSTED_PROXY_COUNT", "0")) > 0:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # --- Business configuration -------------------------------------------------
 TAIFA = {

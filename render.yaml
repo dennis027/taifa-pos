@@ -1,0 +1,75 @@
+# Render Blueprint: the Taifa API as one free web service, next to a Neon database.
+# Ohio sits next to Neon's aws us-east-2 region.
+#
+# What differs from the Compose (branch hub) stack:
+#   - Postgres is Neon (DATABASE_URL), not a container; there is no backup container (Neon keeps history).
+#   - The POS frontend is on GitHub Pages and calls this API directly: JWT + device token, no cookies,
+#     CORS allows only the Pages origin.
+#   - The free plan has no persistent disk: product images and expense attachments are lost when
+#     the service restarts or sleeps. Everything else lives in Neon.
+# Full guide: docs/deploy-render.md
+services:
+  - type: web
+    name: taifa-bar   # served at taifa-bar.onrender.com (if the name is free)
+    runtime: docker
+    plan: free
+    region: ohio
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    dockerCommand: /app/deploy/render-start.sh
+    healthCheckPath: /api/health/
+    autoDeploy: false   # CI deploys through the Deploy Hook after the tests pass
+    buildFilter:
+      paths:
+        - backend/**
+        - render.yaml
+    envVars:
+      - key: DATABASE_URL
+        sync: false   # Neon connection string (direct host, sslmode=require); asked for on creation
+      - key: DATABASE_SSL_REQUIRE
+        value: "true"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: .onrender.com
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        value: https://dennis027.github.io
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://dennis027.github.io,http://localhost:5173
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: TRUSTED_PROXY_COUNT
+        value: "1"   # Render's proxy: HTTPS detection and per-IP login throttling
+      - key: SITE_ROLE
+        value: hub
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        generateValue: true   # shown under the service's Environment tab; reset on every boot
+      - key: ADMIN_PIN
+        sync: false   # optional: POS PIN for the admin, reset on every boot
+      - key: SEED_DEMO
+        value: "true"   # demo branch, menu, staff and a device code; set "false" for real use
+      - key: GUNICORN_WORKERS
+        value: "2"
+      # M-Pesa Daraja: Render gives the public HTTPS URL that callbacks need.
+      - key: MPESA_ENABLED
+        value: "0"
+      - key: MPESA_ENV
+        value: sandbox
+      - key: MPESA_CONSUMER_KEY
+        sync: false
+      - key: MPESA_CONSUMER_SECRET
+        sync: false
+      - key: MPESA_SHORTCODE
+        sync: false
+      - key: MPESA_PASSKEY
+        sync: false
+      - key: MPESA_CALLBACK_BASE_URL
+        value: https://taifa-bar.onrender.com
+      - key: MPESA_CALLBACK_SECRET
+        generateValue: true
+      - key: LOG_LEVEL
+        value: INFO

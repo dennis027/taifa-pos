@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY . .
+RUN chmod +x deploy/render-start.sh
 RUN useradd --system --uid 1001 --create-home taifa && mkdir -p /data/media && chown -R taifa /app /data
 USER taifa
 ENV MEDIA_ROOT=/data/media
