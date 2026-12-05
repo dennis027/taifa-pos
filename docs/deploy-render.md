@@ -75,6 +75,7 @@ it keeps working with no internet.
    | `ADMIN_PASSWORD` | a strong password of your own (reset on every boot) |
    | `ADMIN_PIN` | optional: the admin's POS PIN (reset on every boot) |
    | `SEED_DEMO` | `true` for the demo branch, menu, staff and device code; `false` for real use |
+   | `DEMO_DEVICE_SIGNUP` | `true` on a demo server: visitors register with *Try the demo*, no code needed |
    | `MPESA_*` | optional, see below |
 
 4. Create the service. On every boot it applies migrations to Neon and runs `python manage.py taifa_hosted_boot`:
@@ -87,11 +88,14 @@ it keeps working with no internet.
 
 ### First device
 
-1. With `SEED_DEMO=true`, the first boot log prints a registration code for *Bar POS 1* (Render → Logs, search
-   "registration code"). Otherwise issue one in the back-office under **Devices**.
-2. Open `https://dennis027.github.io/taifa-pos/` on the tablet, keep the prefilled server address, enter the code.
-3. Demo POS PINs: Jane 1111, Peter 2222 (waiters), Sam 3333 (storekeeper). Change or remove these staff before
-   real use.
+**Demo server** (`SEED_DEMO=true`, `DEMO_DEVICE_SIGNUP=true`, and `VITE_DEMO=true` in `frontend/.env.ghpages`):
+open `https://dennis027.github.io/taifa-pos/` and press **No code? Try the demo**. The API creates a new tablet in
+the demo branch for each visitor (`POST /api/devices/demo/`, at most 10 per hour per IP). The sign-in screen shows
+the demo PINs from `VITE_DEMO_PINS`: Jane 1111, Peter 2222 (waiters), Sam 3333 (storekeeper), Admin 9999.
+
+**Real use:** set `DEMO_DEVICE_SIGNUP=false` on Render and remove `VITE_DEMO` and `VITE_DEMO_PINS`. Then each
+tablet needs a code: back-office → **Core → Devices**, tick the device, action **Issue registration code (valid
+24h)**. Enter it with the prefilled server address.
 
 ### M-Pesa
 

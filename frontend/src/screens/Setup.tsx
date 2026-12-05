@@ -5,6 +5,9 @@ import { api } from "../lib/api";
 import { setMeta } from "../lib/db";
 import { syncNow } from "../lib/sync";
 
+/** Demo builds (VITE_DEMO=true) offer to register without a code; the server must allow it (DEMO_DEVICE_SIGNUP). */
+const DEMO = import.meta.env.VITE_DEMO === "true";
+
 /** One-time device registration with a code issued by a manager in the back-office. */
 export default function Setup() {
   // On the branch hub the API is on this same origin; the GitHub Pages build points at the Render API.
@@ -12,12 +15,12 @@ export default function Setup() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const register = async (path: string, body: object) => {
     setBusy(true); setErr("");
     try {
       const base = server.replace(/\/$/, "");
-      const res = await api<{ device_token: string }>("devices/register/", { body: { code: code.trim() }, auth: "none", base });
+      // A sleeping free-tier server can take up to a minute to wake up.
+      const res = await api<{ device_token: string }>(path, { body, auth: "none", base, timeoutMs: 90000 });
       await setMeta("serverUrl", base);
       await setMeta("lastPull", "");
       await setMeta("deviceToken", res.device_token);
@@ -27,6 +30,10 @@ export default function Setup() {
     } finally {
       setBusy(false);
     }
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void register("devices/register/", { code: code.trim() });
   };
   return (
     <AuthLayout>
@@ -43,6 +50,11 @@ export default function Setup() {
         </label>
         {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
         <button className="primary big" disabled={!code || busy}>{busy ? "Registering…" : "Register device"}</button>
+        {DEMO && (
+          <button type="button" className="big" disabled={busy} onClick={() => void register("devices/demo/", {})}>
+            {busy ? "Starting the demo… (up to a minute)" : "No code? Try the demo"}
+          </button>
+        )}
       </form>
     </AuthLayout>
   );

@@ -57,6 +57,7 @@ export default function Login() {
                 </button>
               ))}
             </div>
+            {import.meta.env.VITE_DEMO_PINS && <div className="muted small">Demo PINs: {import.meta.env.VITE_DEMO_PINS}</div>}
             {!staff.length && <div className="muted">No staff yet. Connect to the internet and wait a moment.</div>}
             {!online && <div className="muted small">Offline: only staff who have logged in on this device in the last 7 days can sign in.</div>}
           </>

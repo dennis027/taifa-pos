@@ -6,19 +6,23 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import permissions
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, NotFound
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.core.api import branch_for
-from apps.core.devices import DeviceAuthentication, register_device
+from apps.core.devices import DeviceAuthentication, create_demo_device, register_device
 
 from .models import LoginEvent, User, effective_permissions, has_perm
 
 
 class LoginThrottle(AnonRateThrottle):
     rate = "20/min"
+
+
+class DemoDeviceThrottle(AnonRateThrottle):
+    rate = "10/hour"
 
 
 def _tokens(user):
@@ -37,7 +41,22 @@ def _user_payload(user, branch):
 @permission_classes([permissions.AllowAny])
 @throttle_classes([LoginThrottle])
 def device_register(request):
-    device, token = register_device(str(request.data.get("code", "")))
+    return _registered(*register_device(str(request.data.get("code", ""))))
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+@throttle_classes([DemoDeviceThrottle])
+def device_demo(request):
+    """Demo servers only: register this browser as a new demo tablet, without a code."""
+    if not settings.TAIFA["DEMO_DEVICE_SIGNUP"]:
+        raise NotFound()
+    with transaction.atomic():
+        return _registered(*create_demo_device(settings.TAIFA["DEMO_BRANCH_CODE"]))
+
+
+def _registered(device, token):
     return Response({"device_token": token, "device_id": str(device.pk), "device_code": device.code,
                      "branch_id": str(device.branch_id), "branch_code": device.branch.code})
 

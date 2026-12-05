@@ -19,6 +19,7 @@ admin.site.site_title = "Taifa"
 api = [
     path("health/", sync.health),
     path("devices/register/", accounts.device_register),
+    path("devices/demo/", accounts.device_demo),
     path("auth/login/", accounts.password_login),
     path("auth/pin-login/", accounts.pin_login),
     path("auth/verify-pin/", accounts.verify_pin),

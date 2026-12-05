@@ -153,6 +153,9 @@ TAIFA = {
     "CLOCK_SKEW_ALERT_SECONDS": 300,
     # Max events accepted in one push.
     "SYNC_MAX_BATCH": 500,
+    # Demo servers only: anyone can register a browser as a new tablet in this branch, without a code.
+    "DEMO_DEVICE_SIGNUP": env_bool("DEMO_DEVICE_SIGNUP", False),
+    "DEMO_BRANCH_CODE": os.environ.get("DEMO_BRANCH_CODE", "TA"),
 }
 
 # --- M-Pesa Daraja (only needed where STK Push / C2B is enabled; normally HQ) --
