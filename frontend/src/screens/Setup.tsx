@@ -7,7 +7,8 @@ import { syncNow } from "../lib/sync";
 
 /** One-time device registration with a code issued by a manager in the back-office. */
 export default function Setup() {
-  const [server, setServer] = useState(window.location.origin);
+  // On the branch hub the API is on this same origin; the GitHub Pages build points at the Render API.
+  const [server, setServer] = useState<string>(import.meta.env.VITE_API_BASE || window.location.origin);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
