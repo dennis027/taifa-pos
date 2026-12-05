@@ -3,7 +3,7 @@ import { defineConfig, loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig(({ mode }) => {
-  // VITE_BASE is the sub-path the app is served from: "/" on the branch hub, "/taifa-bar/" on GitHub Pages.
+  // VITE_BASE is the sub-path the app is served from: "/" on the branch hub, "/taifa-pos/" on GitHub Pages.
   const base = loadEnv(mode, ".", "VITE_").VITE_BASE || "/";
   return {
     base,

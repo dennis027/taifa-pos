@@ -50,7 +50,7 @@ jobs:
   # Releases the API to Render once the tests pass. The service runs its migrations on boot
   # (backend/deploy/render-start.sh), so only the deploy hook is needed. Add it as a secret in the
   # "production" environment (Settings → Environments):
-  #   RENDER_DEPLOY_HOOK_URL  Render → taifa-bar → Settings → Deploy Hook
+  #   RENDER_DEPLOY_HOOK_URL  Render → taifa-pos → Settings → Deploy Hook
   # Keep Render's Auto-Deploy off, so untested commits are never deployed.
   deploy-api:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

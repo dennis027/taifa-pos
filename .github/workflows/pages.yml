@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: npm ci --no-audit --no-fund
-      # Base path (/taifa-bar/) and the Render API URL come from frontend/.env.ghpages.
+      # Base path (/taifa-pos/) and the Render API URL come from frontend/.env.ghpages.
       - run: npm run build:ghpages
       - uses: actions/upload-pages-artifact@v3
         with: { path: frontend/dist }
