@@ -102,6 +102,7 @@ interface PullData {
   products?: import("./db").Product[];
   price_list_version?: number;
   users: import("./db").User[];
+  role_permissions?: Record<string, Record<string, string | null>>;
   balances: import("./db").Balance[];
   orders: ServerOrder[];
   shifts: ShiftDoc[];
@@ -146,12 +147,16 @@ async function pull() {
       await setMeta("departments", data.departments);
       await setMeta("priceListVersion", data.price_list_version ?? 0);
     }
+    if (data.role_permissions) await setMeta("rolePermissions", data.role_permissions);
+    const localUsers = new Map((await db.users.toArray()).map((u) => [u.id, u]));
     if (data.full) await db.users.clear();
     for (const u of data.users) {
-      const before = await db.users.get(u.id);
+      const before = localUsers.get(u.id);
       await db.users.put(u);
-      // Deactivated, or PIN reset by an admin: forget the offline PIN check so the old PIN stops working.
-      if (!u.is_active || (before && before.pin_stamp !== u.pin_stamp)) await db.verifiers.delete(u.id);
+      // A PIN set on THIS device by an admin ("local" stamp) is the PIN the server now has: keep it.
+      const setHere = before?.pin_stamp?.startsWith("local");
+      // Deactivated, or PIN reset elsewhere: forget the offline PIN check so the old PIN stops working.
+      if (!u.is_active || (before && before.pin_stamp !== u.pin_stamp && !setHere)) await db.verifiers.delete(u.id);
     }
     await db.balances.clear();
     await db.balances.bulkPut(data.balances);

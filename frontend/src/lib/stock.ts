@@ -45,7 +45,10 @@ export async function stockViews(): Promise<Map<string, StockView>> {
     if (e.type === "order.line_added") apply(String(pl.product_id), -Number(pl.base_qty ?? 0));
     else if (e.type === "order.line_qty_changed") apply(String(pl.product_id), -Number(pl.base_delta ?? 0));
     else if (e.type === "order.line_voided") apply(String(pl.product_id), Number(pl.base_qty ?? 0));
-    else if (e.type === "wastage.recorded" || e.type === "grn.posted") {
+    else if (e.type === "stock.level_set") view(key(String(pl.location_id), String(pl.product_id))).pending += Number(pl.base_delta ?? 0);
+    else if (e.type === "catalog.item_created" && Number(pl.opening_qty)) {
+      view(key(String(pl.location_id), String(pl.product_id))).pending += Number(pl.opening_qty);
+    } else if (e.type === "wastage.recorded" || e.type === "grn.posted") {
       const sign = e.type === "grn.posted" ? 1 : -1;
       for (const l of (pl.lines as { product_id: string; qty_base?: number; qty: string }[]) ?? []) {
         const v = view(key(String(pl.location_id), l.product_id));

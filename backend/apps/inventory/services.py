@@ -211,9 +211,11 @@ def review_wastage(wastage: Wastage, *, reviewer, approve: bool, note=""):
 # --- Stock counts ----------------------------------------------------------------
 
 @transaction.atomic
-def start_session(*, location: StockLocation, kind: str, counted_by, business_day=None) -> StockSession:
-    now = timezone.now()
-    s = StockSession.objects.create(
+def start_session(*, location: StockLocation, kind: str, counted_by, business_day=None, session_id=None,
+                  cutoff_at=None) -> StockSession:
+    """session_id and cutoff_at come from a device when the count was done offline (sync event)."""
+    now = cutoff_at or timezone.now()
+    s = StockSession.objects.create(**({"pk": session_id} if session_id else {}),
         branch=location.branch, location=location, kind=kind, counted_by=counted_by, cutoff_at=now,
         business_day=business_day or location.branch.business_day_for(now),
     )

@@ -20,7 +20,7 @@ export function setEmitListener(fn: () => void) {
 export async function emit(events: NewEvent[], apply?: () => Promise<void>): Promise<OutboxEvent[]> {
   const user = session.get().user;
   const out: OutboxEvent[] = [];
-  await db.transaction("rw", [db.outbox, db.meta, db.orders, db.shifts, db.receipts, db.products], async () => {
+  await db.transaction("rw", [db.outbox, db.meta, db.orders, db.shifts, db.receipts, db.products, db.categories, db.users, db.verifiers], async () => {
     for (const e of events) {
       const actor = e.actorId ?? user?.id;
       if (!actor) throw new Error("No user is logged in");

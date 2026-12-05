@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AreaSwitch, Card, Empty, Page, PageHeader, SearchBox, Stat, Stats, Tabs } from "../components/layout";
 import { db, getMeta, type Product } from "../lib/db";
 import { describeQty, stockViews } from "../lib/stock";
-import { can, session, syncState } from "../lib/store";
+import { can } from "../lib/store";
 import { AddItemDialog, AdjustDialog, RemoveDialog, restoreItem } from "./StockManage";
 
 type Filter = "all" | "low" | "out" | "archived";
@@ -32,8 +32,6 @@ function RowMenu({ onAdjust, onRemove }: { onAdjust: () => void; onRemove: () =>
 }
 
 export default function Stock() {
-  const jwt = session.use((s) => s.jwt);
-  const online = syncState.use((s) => s.hubReachable);
   const products = useLiveQuery(() => db.products.toArray(), []) ?? [];
   const locations = useLiveQuery(() => db.locations.toArray(), []) ?? [];
   const categories = useLiveQuery(() => db.categories.toArray(), []) ?? [];
@@ -48,7 +46,7 @@ export default function Stock() {
   const location = loc || locations.find((l) => l.allows_sales)?.id || locations[0]?.id || "";
   const locationObj = locations.find((l) => l.id === location);
   const manage = can("catalog.manage");
-  const manageReady = manage && !!jwt && online;
+  const manageReady = manage; // works offline too: changes are queued (lib/offline.ts)
 
   const stockItems = products.filter((p) => p.kind === "stock_item" || p.kind === "ingredient");
   const all = stockItems

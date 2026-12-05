@@ -1,5 +1,5 @@
 import { api, ApiError, NetworkError } from "./api";
-import { db, getMeta, setMeta, type User } from "./db";
+import { db, getMeta, setMeta, type User, type Verifier } from "./db";
 import { session } from "./store";
 
 const ITERATIONS = 150_000;
@@ -21,6 +21,15 @@ async function derive(pin: string, salt: Uint8Array, iterations: number): Promis
 async function saveVerifier(userId: string, pin: string) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   await db.verifiers.put({ userId, salt: b64(salt), hash: await derive(pin, salt, ITERATIONS), iterations: ITERATIONS, savedAt: Date.now() });
+}
+
+/**
+ * Verifier for a PIN an administrator set on this device (new staff, PIN reset) — so that person can log in here
+ * at once, even offline. Computed outside the IndexedDB transaction that stores it (WebCrypto would end it).
+ */
+export async function makeVerifier(userId: string, pin: string): Promise<Verifier> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return { userId, salt: b64(salt), hash: await derive(pin, salt, ITERATIONS), iterations: ITERATIONS, savedAt: Date.now() };
 }
 
 async function checkOffline(userId: string, pin: string): Promise<boolean> {

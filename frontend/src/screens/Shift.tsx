@@ -6,6 +6,7 @@ import { Modal, requestApproval } from "../components/ui";
 import { api } from "../lib/api";
 import { db, getMeta, nextCounter, type ShiftDoc } from "../lib/db";
 import { emit } from "../lib/events";
+import { cached, offlineNote, QUEUED, saveChange, updateCached } from "../lib/offline";
 import { uuidv7 } from "../lib/ids";
 import { amt, fromCents, ksh } from "../lib/money";
 import { currentBusinessDay, openShiftFor } from "../lib/orders";
@@ -189,20 +190,30 @@ interface ShiftSummary {
 
 function ShiftReview({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<ShiftSummary[] | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [err, setErr] = useState("");
-  const load = () => api<ShiftSummary[]>("cash/shifts/", { query: { status: "closed" } }).then(setRows).catch((e) => setErr(e.message));
+  // Online: fresh list, saved on this device. Offline: the saved list; decisions are queued (lib/offline.ts).
+  const load = () => cached<ShiftSummary[]>("shift-review", () => api<ShiftSummary[]>("cash/shifts/", { query: { status: "closed" } }))
+    .then((r) => { setRows(r.data); setSavedAt(r.offline ? r.savedAt : null); }).catch((e) => setErr(e.message));
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const decide = async (id: string, approve: boolean) => {
     const note = approve ? "" : prompt("Why is this shift returned to the waiter?") ?? "";
+    const body = { approve, note: note || (approve ? "Approved" : "") };
     try {
-      await api(`cash/shifts/${id}/review/`, { body: { approve, note: note || (approve ? "Approved" : "") } });
-      toast(approve ? "Shift approved" : "Shift returned", "ok");
+      const how = await saveChange({
+        online: () => api(`cash/shifts/${id}/review/`, { body }),
+        event: { type: "shift.reviewed", payload: { shift_id: id, ...body } },
+        apply: () => updateCached<ShiftSummary[]>("shift-review", (l) => l.filter((s) => s.shift_id !== id)),
+      });
+      const text = approve ? "Shift approved" : "Shift returned";
+      toast(how === "saved" ? text : `${text}. ${QUEUED}`, how === "saved" ? "ok" : "warn");
       void load();
     } catch (e) { toast((e as Error).message, "bad"); }
   };
   return (
     <Modal title="Shifts awaiting review" onClose={onClose} wide>
-      {err && <div className="bad">{err} {session.get().jwt ? "" : "(log in again while online)"}</div>}
+      {err && <div className="bad">{err}</div>}
+      {savedAt !== null && <div className="badge warn" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{offlineNote(savedAt)}.</div>}
       {rows?.length === 0 && <div className="muted">Nothing to review.</div>}
       {rows?.map((s) => (
         <div key={s.shift_id} className="panel col">

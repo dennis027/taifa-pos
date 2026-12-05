@@ -121,6 +121,15 @@ def build_pull(device: Device, since: str | None) -> dict:
             "has_pin": bool(u.pin_hash), "pin_stamp": pin_stamp(u), "permissions": {k: _s(v) for k, v in perms.items()},
         })
 
+    # What each job may do, so a device can give staff added offline the right access straight away.
+    from apps.accounts.models import RolePermission
+    from apps.accounts.staff import ROLES
+
+    role_perms: dict[str, dict] = {r: {} for r in ROLES}
+    for rp in RolePermission.objects.filter(role__organization=org, role__name__in=ROLES).select_related("role", "permission"):
+        role_perms[rp.role.name][rp.permission.code] = _s(rp.limit_value)
+    out["role_permissions"] = role_perms
+
     out["balances"] = [
         {"location_id": str(b.location_id), "product_id": str(b.product_id), "qty": str(b.qty_on_hand)}
         for b in InventoryBalance.objects.filter(location__branch=branch)

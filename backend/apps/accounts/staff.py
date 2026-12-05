@@ -61,7 +61,7 @@ def _username(org, name: str) -> str:
 
 
 @transaction.atomic
-def add_staff(*, branch, actor, name: str, role: str, pin: str, phone: str = "") -> User:
+def add_staff(*, branch, actor, name: str, role: str, pin: str, phone: str = "", user_id=None) -> User:
     org = branch.organization
     name = name.strip()
     if not name:
@@ -70,7 +70,8 @@ def add_staff(*, branch, actor, name: str, role: str, pin: str, phone: str = "")
         raise StaffError(f"{name} is already on the staff list — use a different name (e.g. add a surname initial)")
     _check_pin(pin)
     r = _role(org, role)
-    user = User(username=_username(org, name), full_name=name, phone=phone.strip(), organization=org)
+    user = User(**({"pk": user_id} if user_id else {}), username=_username(org, name), full_name=name, phone=phone.strip(),
+                organization=org)
     user.set_unusable_password()  # staff log in with name + PIN on the till
     user.set_pin(pin)
     user.save()

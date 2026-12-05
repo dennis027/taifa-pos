@@ -34,7 +34,10 @@ def _sku(org, name: str) -> str:
 @transaction.atomic
 def create_stock_item(*, branch: Branch, user, name: str, kind: str, base_unit: str, location: StockLocation,
                       category_id=None, new_category: str = "", sku: str = "", pack_unit: str = "", pack_size=None,
-                      min_stock=0, cost_per_base=0, opening_qty=0, servings=(), tax: bool = True) -> Product:
+                      min_stock=0, cost_per_base=0, opening_qty=0, servings=(), tax: bool = True,
+                      product_id=None, new_category_id=None) -> Product:
+    """Ids are given when the item was created on a device offline (sync event), so they match the device's copy.
+    Each serving may carry its own "id" for the same reason."""
     org = branch.organization
     name = name.strip()
     if not name:
@@ -49,9 +52,11 @@ def create_stock_item(*, branch: Branch, user, name: str, kind: str, base_unit: 
     if unit is None:
         raise CatalogError(f"Unknown unit {base_unit}")
     if new_category.strip():
-        category, _ = ProductCategory.objects.get_or_create(
-            organization=org, name=new_category.strip(),
-            defaults={"department_kind": "restaurant" if kind == Product.Kind.INGREDIENT else location.department.kind})
+        category = ProductCategory.objects.filter(organization=org, name=new_category.strip()).first()
+        if category is None:
+            category = ProductCategory.objects.create(
+                **({"pk": new_category_id} if new_category_id else {}), organization=org, name=new_category.strip(),
+                department_kind="restaurant" if kind == Product.Kind.INGREDIENT else location.department.kind)
     else:
         category = ProductCategory.objects.filter(pk=category_id, organization=org).first()
         if category is None:
@@ -61,7 +66,7 @@ def create_stock_item(*, branch: Branch, user, name: str, kind: str, base_unit: 
         raise CatalogError(f"SKU {sku} is already used")
 
     product = Product.objects.create(
-        organization=org, category=category, sku=sku, name=name, kind=kind, base_unit=unit,
+        **({"pk": product_id} if product_id else {}), organization=org, category=category, sku=sku, name=name, kind=kind, base_unit=unit,
         tax_rate=TaxRate.objects.filter(organization=org).order_by("-rate").first() if tax and kind == "stock_item" else None,
         min_stock=Decimal(str(min_stock or 0)),
     )
@@ -81,7 +86,7 @@ def create_stock_item(*, branch: Branch, user, name: str, kind: str, base_unit: 
             qty, price = Decimal(str(s.get("qty") or 0)), Decimal(str(s.get("price") or 0))
             if qty <= 0 or price <= 0 or not str(s.get("name", "")).strip():
                 raise CatalogError("Each selling size needs a name, a quantity and a price")
-            sv = ProductServing.objects.create(product=product, name=s["name"].strip()[:50], qty_in_base=qty,
+            sv = ProductServing.objects.create(**({"pk": s["id"]} if s.get("id") else {}), product=product, name=s["name"].strip()[:50], qty_in_base=qty,
                                                is_default=i == 0, sort=i, barcode=str(s.get("barcode", ""))[:40])
             PriceListItem.objects.create(price_list=price_list, serving=sv, price=price)
 

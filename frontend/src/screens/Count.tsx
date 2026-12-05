@@ -2,38 +2,79 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../components/layout";
 import { Modal } from "../components/ui";
-import { api } from "../lib/api";
+import { api, NetworkError } from "../lib/api";
 import { db, type Product } from "../lib/db";
-import { can, session, toast } from "../lib/store";
+import { emit } from "../lib/events";
+import { uuidv7 } from "../lib/ids";
+import { cached, offlineNote, QUEUED, saveChange } from "../lib/offline";
+import { can, session, syncState, toast } from "../lib/store";
 
-interface Session { id: string; location_id: string; location: string; kind: string; status: string; business_day: string; cutoff_at: string; counted_by: string; lines: Line[] | null; total_variance_value?: string }
+interface Session { local?: boolean; id: string; location_id: string; location: string; kind: string; status: string; business_day: string; cutoff_at: string; counted_by: string; lines: Line[] | null; total_variance_value?: string }
 interface Line { product_id: string; product?: string; unit?: string; opening?: string; received?: string; sold?: string; wastage?: string;
   transferred_out?: string; expected?: string; counted: string; variance?: string; variance_value?: string; explanation?: string; counted_display?: string }
 
 const n = (v?: string) => (v === undefined ? "" : String(Math.round(Number(v) * 100) / 100));
 
-/** Stock counts run against the branch hub (LAN) — they need the hub, not the internet. */
+/**
+ * Counting works offline: a count done without the server is sent as one "stocktake.submitted" change when the
+ * connection is back. Reviewing the differences needs the server (it compares against every sale in the branch).
+ */
 export default function Count() {
-  const jwt = session.use((s) => s.jwt);
+  const online = syncState.use((s) => s.hubReachable);
   const locations = useLiveQuery(() => db.locations.toArray(), []) ?? [];
+  const waiting = useLiveQuery(() => db.outbox.where("status").equals("pending").filter((e) => e.type === "stocktake.submitted").toArray(), []) ?? [];
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [active, setActive] = useState<Session | null>(null);
   const [err, setErr] = useState("");
-  const load = useCallback(() => api<Session[]>("inventory/sessions/").then((s) => { setSessions(s); setErr(""); }).catch((e) => setErr(e.message)), []);
-  useEffect(() => { if (jwt) void load(); }, [jwt, load]);
+  const load = useCallback(async () => {
+    try {
+      const r = await cached<Session[]>("counts", () => api<Session[]>("inventory/sessions/"));
+      setSessions(r.data); setSavedAt(r.offline ? r.savedAt : null); setErr("");
+    } catch (e) {
+      if (e instanceof NetworkError) setSavedAt("");
+      else setErr((e as Error).message);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load, online]);
 
-  if (!jwt) return <div className="page"><div className="panel">Stock take needs a connection. Try again once you are back online.</div></div>;
+  const me = session.get().user;
+  const localSession = (location_id: string, kind: string): Session => ({
+    local: true, id: uuidv7(), location_id, location: locations.find((l) => l.id === location_id)?.name ?? "", kind,
+    status: "counting", business_day: new Date().toISOString().slice(0, 10), cutoff_at: new Date().toISOString(),
+    counted_by: me?.name ?? "", lines: null,
+  });
   const start = async (location_id: string, kind: string) => {
+    if (!syncState.get().hubReachable || !session.get().jwt) return setActive(localSession(location_id, kind));
     try {
       const s = await api<Session>("inventory/sessions/", { body: { location_id, kind } });
       setActive(s); void load();
-    } catch (e) { toast((e as Error).message, "bad"); }
+    } catch (e) {
+      if (e instanceof NetworkError) setActive(localSession(location_id, kind));
+      else toast((e as Error).message, "bad");
+    }
   };
-  const open = async (id: string) => setActive(await api<Session>(`inventory/sessions/${id}/`));
+  const open = async (row: Session) => {
+    try {
+      setActive(await api<Session>(`inventory/sessions/${row.id}/`));
+    } catch (e) {
+      if (!(e instanceof NetworkError)) return toast((e as Error).message, "bad");
+      if (row.status === "counting") setActive(row); // keep counting offline
+      else toast("Checking a count needs the connection — the differences are worked out on the server", "warn");
+    }
+  };
+  const pendingRows: Session[] = waiting.map((e) => {
+    const p = e.payload as { session_id: string; location_id: string; kind: string };
+    return { local: true, id: p.session_id, location_id: p.location_id, location: locations.find((l) => l.id === p.location_id)?.name ?? "",
+      kind: p.kind, status: "waiting to send", business_day: e.occurred_at.slice(0, 10), cutoff_at: e.occurred_at, counted_by: "", lines: null };
+  });
+  const rows = [...pendingRows, ...sessions.filter((s) => !pendingRows.some((p) => p.id === s.id))];
   return (
     <div className="page"><div className="col">
       <PageHeader title="Stock take" sub="Count what is on the shelf. An administrator checks the differences." />
       {err && <div className="bad">{err}</div>}
+      {savedAt !== null && <div className="badge warn" style={{ whiteSpace: "normal", padding: "8px 12px" }}>
+        {savedAt ? offlineNote(savedAt) : "Offline"}. You can still count: it is sent when the connection is back.</div>}
       <div className="panel col">
         <h3>Start a count</h3>
         {locations.map((l) => (
@@ -45,10 +86,10 @@ export default function Count() {
       </div>
       <div className="panel" style={{ padding: 0, overflowX: "auto" }}>
         <table className="t"><thead><tr><th>Day</th><th>Location</th><th>Kind</th><th className="hide-sm">Counted by</th><th>Status</th><th /></tr></thead>
-          <tbody>{sessions.map((s) => (
+          <tbody>{rows.map((s) => (
             <tr key={s.id}><td>{s.business_day}</td><td>{s.location}</td><td>{s.kind}</td><td className="hide-sm">{s.counted_by}</td>
               <td><span className={`badge ${s.status === "approved" ? "ok" : s.status === "rejected" ? "bad" : "warn"}`}>{s.status}</span></td>
-              <td><button onClick={() => open(s.id)}>{s.status === "counting" ? "Continue" : s.status === "submitted" && can("inventory.count.approve") ? "Review" : "View"}</button></td></tr>
+              <td>{!s.local && <button onClick={() => open(s)}>{s.status === "counting" ? "Continue" : s.status === "submitted" && can("inventory.count.approve") ? "Review" : "View"}</button>}</td></tr>
           ))}</tbody></table>
       </div>
       {active && active.status === "counting" && <CountEntry s={active} onDone={() => { setActive(null); void load(); }} />}
@@ -93,8 +134,12 @@ function CountEntry({ s, onDone }: { s: Session; onDone: () => void }) {
       <button className="primary big" disabled={!counted || busy} onClick={async () => {
         setBusy(true);
         try {
-          await api(`inventory/sessions/${s.id}/submit/`, { body: { counts: products.filter((p) => total(p) !== null).map((p) => ({ product_id: p.id, counted_qty: String(total(p)), breakdown: counts[p.id] })) } });
-          toast("Count submitted for review", "ok");
+          const list = products.filter((p) => total(p) !== null).map((p) => ({ product_id: p.id, counted_qty: String(total(p)), breakdown: counts[p.id] }));
+          const event = { type: "stocktake.submitted", payload: { session_id: s.id, location_id: s.location_id, kind: s.kind, counts: list } };
+          // A count started offline only exists on this device: always queue it. Otherwise try the server first.
+          const how = s.local ? (await emit([event]), "queued" as const)
+            : await saveChange({ online: () => api(`inventory/sessions/${s.id}/submit/`, { body: { counts: list } }), event });
+          toast(how === "saved" ? "Count submitted for review" : `Count submitted. ${QUEUED}`, how === "saved" ? "ok" : "warn");
           onDone();
         } catch (e) { toast((e as Error).message, "bad"); } finally { setBusy(false); }
       }}>Submit count ({counted} items)</button>

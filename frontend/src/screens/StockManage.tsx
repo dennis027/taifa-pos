@@ -1,14 +1,25 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { Beer, Carrot, ChevronDown, ChevronUp, Plus, Trash2, Wine } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AreaSwitch } from "../components/layout";
 import { Modal } from "../components/ui";
 import { api } from "../lib/api";
-import type { Location, Product } from "../lib/db";
+import { db, type Location, type Product } from "../lib/db";
+import { uuidv7 } from "../lib/ids";
+import { QUEUED, saveChange } from "../lib/offline";
 import { describeQty, unitWord } from "../lib/stock";
 import { toast } from "../lib/store";
 import { syncNow } from "../lib/sync";
 
 interface Options { categories: { id: string; name: string; department_kind: string }[]; units: { code: string; name: string; dimension: string }[]; locations: { id: string; name: string; kind: string }[] }
+/** Same list as the server's (apps/core/seeding.py UNITS); fixed, so it is available offline. */
+const UNITS: Options["units"] = [
+  { code: "btl", name: "Bottle", dimension: "count" }, { code: "crate", name: "Crate", dimension: "count" },
+  { code: "carton", name: "Carton", dimension: "count" }, { code: "pc", name: "Piece", dimension: "count" },
+  { code: "pack", name: "Pack", dimension: "count" }, { code: "plate", name: "Plate", dimension: "count" },
+  { code: "ml", name: "Millilitre", dimension: "volume" }, { code: "l", name: "Litre", dimension: "volume" },
+  { code: "g", name: "Gram", dimension: "mass" }, { code: "kg", name: "Kilogram", dimension: "mass" },
+];
 interface Serving { name: string; qty: string; price: string }
 
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
@@ -23,6 +34,10 @@ const SERVING_PRESETS: Record<string, Serving[]> = {
 async function refresh() {
   await syncNow(); // pull the updated catalogue and stock onto this device
 }
+const done = (how: "saved" | "queued", text: string) => {
+  toast(how === "saved" ? text : `${text}. ${QUEUED}`, how === "saved" ? "ok" : "warn");
+  if (how === "saved") void refresh();
+};
 
 /* ---------------- Add stock item ---------------- */
 type Preset = "bottles" | "spirits" | "ingredient";
@@ -47,15 +62,18 @@ export function AddItemDialog({ defaultLocation, onClose }: { defaultLocation: s
   const areaKind = (o: Options, locId: string) => (o.locations.find((l) => l.id === locId)?.kind === "kitchen" ? "restaurant" : "bar");
   const catsFor = (o: Options, locId: string) => o.categories.filter((c) => c.department_kind === areaKind(o, locId));
 
+  // Categories and locations come from this device's copy of the catalogue, so the form also works offline.
+  const local = useLiveQuery(async () => ({ categories: await db.categories.toArray(), locations: await db.locations.toArray(),
+    products: await db.products.toArray() }), []);
   useEffect(() => {
-    api<Options>("catalog/options/").then((o) => {
-      setOpt(o);
-      setF((x) => {
-        const loc = x.location_id || o.locations[0]?.id || "";
-        return { ...x, location_id: loc, category_id: catsFor(o, loc)[0]?.id ?? o.categories[0]?.id ?? "__new" };
-      });
-    }).catch((e) => setErr(e.message));
-  }, []);
+    if (!local || opt) return;
+    const o: Options = { categories: local.categories, units: UNITS, locations: local.locations };
+    setOpt(o);
+    setF((x) => {
+      const loc = x.location_id || o.locations[0]?.id || "";
+      return { ...x, location_id: loc, category_id: catsFor(o, loc)[0]?.id ?? o.categories[0]?.id ?? "__new" };
+    });
+  }, [local, opt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (p: Preset) => {
     const d = PRESETS[p];
@@ -80,15 +98,40 @@ export function AddItemDialog({ defaultLocation, onClose }: { defaultLocation: s
     e.preventDefault();
     setBusy(true); setErr("");
     try {
-      await api("catalog/products/", { body: {
-        name: f.name, kind: f.kind, sku: f.sku, base_unit: f.base_unit, location_id: f.location_id,
+      const name = f.name.trim();
+      if (local?.products.some((p) => p.is_active && p.name.toLowerCase() === name.toLowerCase())) {
+        throw new Error(`An active item called “${name}” already exists`);
+      }
+      const body = {
+        name, kind: f.kind, sku: f.sku, base_unit: f.base_unit, location_id: f.location_id,
         category_id: f.category_id === "__new" ? null : f.category_id, new_category: f.category_id === "__new" ? f.new_category : "",
         pack_unit: f.pack_unit || "", pack_size: f.pack_unit ? f.pack_size : "",
         min_stock: String(Number(f.min_stock || 0) * (packSize || 1)), cost_per_base: costPerBase.toFixed(4),
         opening_qty: String(openingBase), servings: sellable ? servings.filter((s) => Number(s.price) > 0) : [],
-      } });
-      toast(`${f.name} added`, "ok");
-      await refresh();
+      };
+      const productId = uuidv7();
+      const newCategoryId = f.category_id === "__new" ? uuidv7() : null;
+      const sold = body.servings.map((s) => ({ ...s, id: uuidv7() }));
+      const loc = local?.locations.find((l) => l.id === f.location_id);
+      const taxRate = local?.products.map((p) => Number(p.tax_rate)).reduce((a, b) => Math.max(a, b), 0) ?? 0;
+      const how = await saveChange({
+        online: () => api("catalog/products/", { body }),
+        event: { type: "catalog.item_created", payload: { ...body, product_id: productId, new_category_id: newCategoryId, servings: sold } },
+        apply: async () => {
+          if (newCategoryId) {
+            await db.categories.put({ id: newCategoryId, name: f.new_category.trim(), parent_id: null, sort: 99,
+              department_kind: f.kind === "ingredient" || loc?.kind === "kitchen" ? "restaurant" : "bar" });
+          }
+          await db.products.put({
+            id: productId, sku: f.sku.trim().toUpperCase(), name, category_id: newCategoryId ?? f.category_id, kind: f.kind as Product["kind"],
+            base_unit: f.base_unit, tax_rate: f.kind === "stock_item" ? String(taxRate) : "0", is_active: true, min_stock: body.min_stock,
+            image: null, sale_location_id: f.location_id, allow_negative: false, recipe: null,
+            packagings: f.pack_unit ? [{ id: 0, unit: f.pack_unit, qty: f.pack_size, barcode: "", is_purchase_unit: true, is_count_unit: true }] : [],
+            servings: sold.map((s, i) => ({ id: s.id, name: s.name, qty: s.qty, barcode: "", is_default: i === 0, price: s.price, is_active: true })),
+          });
+        },
+      });
+      done(how, `${name} added`);
       onClose();
     } catch (e) {
       setErr((e as Error).message);
@@ -240,9 +283,13 @@ export function AdjustDialog({ product, location, current, onClose }: { product:
   const submit = async () => {
     setBusy(true); setErr("");
     try {
-      await api(`catalog/products/${product.id}/stock-level/`, { body: { location_id: location.id, quantity: String(target), reason } });
-      toast(`${product.name} set to ${describeQty(product, target)}`, "ok");
-      await refresh();
+      const body = { location_id: location.id, quantity: String(target), reason };
+      const how = await saveChange({
+        online: () => api(`catalog/products/${product.id}/stock-level/`, { body }),
+        // base_delta lets this device show the new level before the server confirms it (lib/stock.ts).
+        event: { type: "stock.level_set", payload: { ...body, product_id: product.id, base_delta: target - current } },
+      });
+      done(how, `${product.name} set to ${describeQty(product, target)}`);
       onClose();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
@@ -270,9 +317,13 @@ export function RemoveDialog({ product, onHand, onClose }: { product: Product; o
   const submit = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await api<{ result: string }>(`catalog/products/${product.id}/`, { method: "DELETE", body: { reason } });
-      toast(r.result === "deleted" ? `${product.name} deleted` : `${product.name} removed`, "ok");
-      await refresh();
+      let result = "removed";
+      const how = await saveChange({
+        online: async () => { result = (await api<{ result: string }>(`catalog/products/${product.id}/`, { method: "DELETE", body: { reason } })).result; },
+        event: { type: "catalog.item_removed", payload: { product_id: product.id, reason } },
+        apply: async () => { await db.products.update(product.id, { is_active: false }); },
+      });
+      done(how, result === "deleted" ? `${product.name} deleted` : `${product.name} removed`);
       onClose();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
@@ -294,8 +345,11 @@ export function RemoveDialog({ product, onHand, onClose }: { product: Product; o
 
 export async function restoreItem(product: Product) {
   try {
-    await api(`catalog/products/${product.id}/restore/`, { method: "POST" });
-    toast(`${product.name} restored`, "ok");
-    await refresh();
+    const how = await saveChange({
+      online: () => api(`catalog/products/${product.id}/restore/`, { method: "POST" }),
+      event: { type: "catalog.item_restored", payload: { product_id: product.id } },
+      apply: async () => { await db.products.update(product.id, { is_active: true }); },
+    });
+    done(how, `${product.name} restored`);
   } catch (e) { toast((e as Error).message, "bad"); }
 }

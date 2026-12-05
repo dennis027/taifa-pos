@@ -1,11 +1,12 @@
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, Boxes, ClipboardCheck, Download, Minus, PackageX, Table2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ColumnChart, compact, RankBars, Sparkline, SplitBar, TrendChart } from "../components/charts";
 import { Card, initials, Page, PageHeader, Stat, Stats } from "../components/layout";
 import { api } from "../lib/api";
-import { session } from "../lib/store";
+import { cached, offlineNote } from "../lib/offline";
+import { session, syncState } from "../lib/store";
 
 interface Kpi { value: string | number; previous: string | number; change_pct: number | null }
 interface Analytics {
@@ -57,8 +58,20 @@ function KpiTile({ label, value, k, goodWhenUp, spark, note }: { label: string; 
   );
 }
 
+/** Save every date preset on this device while online, so Reports also open offline. */
+async function prefetch(today: string) {
+  const ranges = [[today, today], [addDays(today, -1), addDays(today, -1)], [addDays(today, -6), today], [addDays(today, -29), today],
+    [`${today.slice(0, 8)}01`, today]];
+  for (const [from, to] of ranges) {
+    await cached(`reports:${from}:${to}`, () => api("reports/analytics/", { query: { from, to } })).catch(() => undefined);
+  }
+}
+
 export default function Reports() {
   const jwt = session.use((s) => s.jwt);
+  const online = syncState.use((s) => s.hubReachable);
+  const prefetched = useRef(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [dash, setDash] = useState<Dash | null>(null);
   const [data, setData] = useState<Analytics | null>(null);
   const [preset, setPreset] = useState<Preset>("7d");
@@ -67,17 +80,21 @@ export default function Reports() {
   const [err, setErr] = useState("");
   const [showTable, setShowTable] = useState(false);
 
+  // Online: fresh figures, saved on this device. Offline: the last saved figures, marked with their time.
   useEffect(() => {
-    if (!jwt) return;
-    api<Dash>("reports/dashboard/").then((d) => { setDash(d); setRange({ from: addDays(d.business_day, -6), to: d.business_day }); })
-      .catch((e) => setErr(e.message));
-  }, [jwt]);
+    cached<Dash>("reports:dashboard", () => api<Dash>("reports/dashboard/")).then(({ data: d, offline }) => {
+      setDash(d);
+      setRange((r) => r ?? { from: addDays(d.business_day, -6), to: d.business_day });
+      if (!offline && !prefetched.current) { prefetched.current = true; void prefetch(d.business_day); } // presets work offline later
+    }).catch((e) => setErr(e.message));
+  }, [jwt, online]);
   useEffect(() => {
-    if (!jwt || !range) return;
+    if (!range) return;
     setLoading(true);
-    api<Analytics>("reports/analytics/", { query: range }).then((a) => { setData(a); setErr(""); })
+    cached<Analytics>(`reports:${range.from}:${range.to}`, () => api<Analytics>("reports/analytics/", { query: range }))
+      .then((r) => { setData(r.data); setSavedAt(r.offline ? r.savedAt : null); setErr(""); })
       .catch((e) => setErr(e.message)).finally(() => setLoading(false));
-  }, [jwt, range]);
+  }, [jwt, range, online]);
 
   const choose = (p: Preset) => {
     if (!dash) return;
@@ -107,14 +124,14 @@ export default function Reports() {
     return { k, revenue, gp, mix, deptRev, singleDay: data.days === 1 };
   }, [data]);
 
-  if (!jwt) return <Page><div className="panel">Reports need a connection. Log out and back in once you are online.</div></Page>;
 
   const hourly = data ? data.hourly.map((h) => ({ x: String(h.hour), label: `${String(h.hour).padStart(2, "0")}:00`, value: Number(h.revenue) })) : [];
   return (
     <Page>
       <PageHeader title="Reports"
         sub={data ? <>Business days {dayLabel(data.from, true)} – {dayLabel(data.to, true)}, compared with {dayLabel(data.previous.from)} – {dayLabel(data.previous.to)}.{loading && " Updating…"}</> : "Loading…"}
-        actions={<button className="outline" onClick={csv} disabled={!range}><Download size={17} />Export CSV</button>} />
+        actions={<button className="outline" onClick={csv} disabled={!range || savedAt !== null}><Download size={17} />Export CSV</button>} />
+      {savedAt !== null && <div className="badge warn" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{offlineNote(savedAt)}.</div>}
 
       <div className="presets" role="group" aria-label="Date range">
         <div className="tabs">

@@ -2,10 +2,12 @@
 
 from decimal import Decimal
 
+from apps.accounts import staff as staff_svc
 from apps.accounts.models import ApprovalRecord, User, has_perm
 from apps.audit.models import audit
 from apps.cash import services as cash
 from apps.cash.models import CashierShift
+from apps.catalog import services as catalog
 from apps.catalog.models import Product, ProductPackaging, ProductServing
 from apps.core.models import Department, StockLocation
 from apps.inventory import services as inv
@@ -210,6 +212,126 @@ def h_grn_posted(ctx, p):
                  occurred_at=ctx.occurred_at, device=ctx.device, origin_event_id=ctx.event_id)
 
 
+# ---- Back-office changes made on a device (also offline). Unlike sales, these check the actor's permission here,
+# ---- because the API views that normally guard them are bypassed.
+
+def _require(ctx, code):
+    if not has_perm(ctx.actor, ctx.branch, code):
+        raise EventRejected(f"{ctx.actor} does not have permission {code}")
+
+
+def _business(fn):
+    """Business-rule errors (duplicate name, bad PIN...) can never succeed on retry: reject the event."""
+    def wrapped(ctx, p):
+        try:
+            return fn(ctx, p)
+        except (catalog.CatalogError, staff_svc.StaffError, inv.StockError) as e:
+            raise EventRejected(str(e))
+    return wrapped
+
+
+@_business
+def h_item_created(ctx, p):
+    _require(ctx, "catalog.manage")
+    location = _get(StockLocation, ctx, p.get("location_id"), label="location")
+    if Product.objects.filter(pk=p.get("product_id")).exists():
+        return  # already created (e.g. replayed after the API call itself succeeded)
+    catalog.create_stock_item(
+        branch=ctx.branch, user=ctx.actor, name=str(p.get("name", "")), kind=str(p.get("kind", "")),
+        base_unit=str(p.get("base_unit", "")), location=location, category_id=p.get("category_id"),
+        new_category=str(p.get("new_category", "")), new_category_id=p.get("new_category_id"), sku=str(p.get("sku", "")),
+        pack_unit=str(p.get("pack_unit", "")), pack_size=p.get("pack_size") or None, min_stock=p.get("min_stock") or 0,
+        cost_per_base=p.get("cost_per_base") or 0, opening_qty=p.get("opening_qty") or 0,
+        servings=p.get("servings") or [], product_id=p.get("product_id"))
+
+
+@_business
+def h_stock_level_set(ctx, p):
+    _require(ctx, "catalog.manage")
+    product = _org_filter(Product, ctx, p.get("product_id"), "product")
+    location = _get(StockLocation, ctx, p.get("location_id"), label="location")
+    catalog.set_stock_level(branch=ctx.branch, user=ctx.actor, product=product, location=location,
+                            quantity=p.get("quantity"), reason=str(p.get("reason", "")))
+
+
+@_business
+def h_item_removed(ctx, p):
+    _require(ctx, "catalog.manage")
+    product = Product.objects.filter(pk=p.get("product_id"), organization=ctx.branch.organization).first()
+    if product is None:
+        return  # already deleted
+    catalog.remove_stock_item(branch=ctx.branch, user=ctx.actor, product=product, reason=str(p.get("reason", "")))
+
+
+@_business
+def h_item_restored(ctx, p):
+    _require(ctx, "catalog.manage")
+    product = _org_filter(Product, ctx, p.get("product_id"), "product")
+    catalog.restore_stock_item(branch=ctx.branch, user=ctx.actor, product=product)
+
+
+def _take_pin(p) -> str | None:
+    """Remove the PIN from the payload before it is stored with the event (stored payloads are kept for audit)."""
+    pin = p.pop("pin", None)
+    if pin:
+        p["pin_changed"] = True
+    return str(pin) if pin else None
+
+
+@_business
+def h_staff_added(ctx, p):
+    pin = _take_pin(p)
+    _require(ctx, "admin.users")
+    if User.objects.filter(pk=p.get("user_id")).exists():
+        return
+    staff_svc.add_staff(branch=ctx.branch, actor=ctx.actor, name=str(p.get("name", "")), role=str(p.get("role", "")),
+                        pin=pin or "", user_id=p.get("user_id"))
+
+
+@_business
+def h_staff_updated(ctx, p):
+    pin = _take_pin(p)
+    _require(ctx, "admin.users")
+    user = User.objects.filter(pk=p.get("user_id"), organization=ctx.branch.organization).first()
+    if user is None:
+        raise EventRejected(f"Unknown staff member {p.get('user_id')}")
+    staff_svc.update_staff(branch=ctx.branch, actor=ctx.actor, user=user, name=p.get("name"), role=p.get("role"),
+                           pin=pin, active=p.get("is_active"), unlock=bool(p.get("unlock")))
+
+
+def h_shift_reviewed(ctx, p):
+    _require(ctx, "cash.review_shift")
+    shift = _get(CashierShift, ctx, p.get("shift_id"), deferred=True, label="shift")
+    try:
+        cash.review_shift(shift, reviewer=ctx.actor, approve=bool(p.get("approve")), note=str(p.get("note", "")))
+    except cash.ShiftError as e:
+        raise EventRejected(str(e))
+
+
+@_business
+def h_stocktake_submitted(ctx, p):
+    _require(ctx, "inventory.count")
+    from apps.inventory.models import StockSession
+
+    counts = [{"product": _org_filter(Product, ctx, c.get("product_id"), "product"), "counted_qty": str(c.get("counted_qty")),
+               "breakdown": c.get("breakdown") or {}} for c in p.get("counts", [])]
+    if not counts:
+        raise EventRejected("The count has no items")
+    existing = StockSession.objects.filter(pk=p.get("session_id"), branch=ctx.branch).first()
+    if existing is not None:
+        # Started online, submitted offline: fill in that count (once).
+        if existing.status == StockSession.Status.COUNTING:
+            inv.submit_counts(existing, counts=counts, user=ctx.actor)
+        return
+    location = _get(StockLocation, ctx, p.get("location_id"), label="location")
+    kind = p.get("kind")
+    if kind not in StockSession.Kind.values:
+        raise EventRejected(f"Unknown count kind {kind}")
+    session = inv.start_session(location=location, kind=kind, counted_by=ctx.actor, session_id=p.get("session_id"),
+                                cutoff_at=ctx.occurred_at)
+    inv.submit_counts(session, counts=counts, user=ctx.actor)
+
+
 HANDLERS = {
     "approval.granted": h_approval_granted,
     "shift.opened": h_shift_opened,
@@ -225,4 +347,12 @@ HANDLERS = {
     "receipt.issued": h_receipt_issued,
     "wastage.recorded": h_wastage_recorded,
     "grn.posted": h_grn_posted,
+    "catalog.item_created": h_item_created,
+    "catalog.item_removed": h_item_removed,
+    "catalog.item_restored": h_item_restored,
+    "stock.level_set": h_stock_level_set,
+    "staff.added": h_staff_added,
+    "staff.updated": h_staff_updated,
+    "stocktake.submitted": h_stocktake_submitted,
+    "shift.reviewed": h_shift_reviewed,
 }
