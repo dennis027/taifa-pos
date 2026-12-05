@@ -39,7 +39,7 @@ it keeps working with no internet.
 
 1. Push this repository to GitHub as `dennis027/taifa-bar`, on the `main` branch
    (`git branch -M main && git push -u origin main`).
-2. Go to Render → **New → Web Service**, connect the repository, and fill in:
+2. Go to Render → **New → Web Service** (not *Blueprint*), connect the repository, and fill in:
 
    | Field | Value |
    |---|---|
@@ -55,7 +55,7 @@ it keeps working with no internet.
    | Health Check Path (Advanced) | `/api/health/` |
    | Auto-Deploy (Advanced) | **Off** if you use the CI deploy hook below, otherwise On |
 
-3. Add these **Environment Variables**:
+3. Add these **Environment Variables** (or paste your local, untracked `.env.render` with **Add from .env**):
 
    | Key | Value |
    |---|---|
@@ -82,9 +82,6 @@ it keeps working with no internet.
 6. If Render gave the service a different hostname, change `VITE_API_BASE` in `frontend/.env.ghpages` and
    `MPESA_CALLBACK_BASE_URL`.
 
-`render.yaml` describes the same service as a Blueprint (Render → **New → Blueprint**), if you prefer that route.
-A manually created Web Service ignores it.
-
 ### First device
 
 1. With `SEED_DEMO=true`, the first boot log prints a registration code for *Bar POS 1* (Render → Logs, search
@@ -107,7 +104,7 @@ To deploy only commits that passed CI, turn Auto-Deploy off and use the deploy h
 1. Render → taifa-bar → **Settings → Deploy Hook**: copy the URL.
 2. GitHub → repository → **Settings → Environments → New environment** `production`, then add a secret
    `RENDER_DEPLOY_HOOK_URL` with that URL.
-3. Every push to `main` that touches `backend/` or `render.yaml` runs the backend tests and the image build, then
+3. Every push to `main` that touches `backend/` runs the backend tests and the image build, then
    calls the hook. Frontend- or docs-only commits don't redeploy the API. Migrations run when the service boots.
 
 ## 3. GitHub Pages

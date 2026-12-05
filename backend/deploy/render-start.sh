@@ -1,5 +1,5 @@
 #!/bin/sh
-# Render web service entrypoint (see render.yaml and docs/deploy-render.md).
+# Render web service entrypoint (Docker Command of the Web Service; see docs/deploy-render.md).
 # The database is Neon (DATABASE_URL); the frontend is on GitHub Pages and calls this API directly.
 # Render's free plan has no persistent disk: uploaded product images / expense attachments are
 # kept on temporary storage and lost when the service restarts or sleeps.

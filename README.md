@@ -118,8 +118,8 @@ Without internet, cashiers record the M-Pesa code by hand. It stays *unverified*
 
 The POS app can also be served from GitHub Pages, with the API and back-office on Render and the database on Neon,
 all on free plans. Pushes to `main` build and publish the app (`.github/workflows/pages.yml`); CI runs the tests and
-then releases the API through a Render deploy hook (`.github/workflows/ci.yml`). The service is described in
-`render.yaml`. Step-by-step setup and the trade-offs (cold starts, no persistent disk for uploads):
+then releases the API through a Render deploy hook (`.github/workflows/ci.yml`). The API runs as a Render Web
+Service (Docker). Step-by-step setup and the trade-offs (cold starts, no persistent disk for uploads):
 [docs/deploy-render.md](docs/deploy-render.md).
 
 ## Tests
