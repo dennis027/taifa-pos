@@ -161,3 +161,4 @@ frontend/src
   lib/auth.ts           online/offline PIN login
   screens/              POS, payment, open orders, shift, stock, wastage, receive, counts, reports, sync
 ```
+# taifa-pos
