@@ -192,6 +192,10 @@ function TopBar({ title, collapsed, onCollapse, onMenu, go }: { title: string; c
         {sync.hubReachable ? <RefreshCw size={16} className={sync.syncing ? "spin" : ""} /> : <WifiOff size={16} />}
         {state.text}
       </button>
+      <button className="icon" onClick={() => session.set({ theme: theme === "dark" ? "light" : "dark" })}
+        aria-label={theme === "dark" ? "Light mode" : "Dark mode"} title={theme === "dark" ? "Light mode" : "Dark mode"}>
+        {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
+      </button>
       {isAdmin && <button className="icon bell" onClick={() => go("sync")} aria-label={`${alerts} alerts`}>
         <Bell size={19} />{alerts > 0 && <span className="dot-count">{alerts > 99 ? "99+" : alerts}</span>}
       </button>}

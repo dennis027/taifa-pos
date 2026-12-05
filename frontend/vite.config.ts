@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
           name: "Taifa POS",
           short_name: "Taifa",
           description: "Taifa Bar & Restaurant — offline-first POS",
-          theme_color: "#2f5bea",
+          theme_color: "#465fff",
           background_color: "#f4f6fb",
           display: "standalone",
           orientation: "any",
