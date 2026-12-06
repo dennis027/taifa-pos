@@ -8,6 +8,9 @@ import { syncState, toast } from "../lib/store";
 
 type Method = PaymentDoc["method"];
 
+/** Ways to pay offered at the till. Card and bank are still understood everywhere else; add them back here to offer them. */
+const PAY_METHODS: Method[] = ["cash", "mpesa"];
+
 export default function PayDialog({ order, onClose, onPaid }: { order: OrderDoc; onClose: () => void; onPaid: (o: OrderDoc) => void }) {
   const t = totals(order);
   const due = Math.max(t.total - t.paid - t.pending, 0);
@@ -47,7 +50,7 @@ export default function PayDialog({ order, onClose, onPaid }: { order: OrderDoc;
   return (
     <Modal title={`Pay order #${order.short_no} — ${ksh(t.total)}`} onClose={onClose} wide>
       <div className="seg">
-        {(["cash", "mpesa", "card", "bank"] as Method[]).map((m) => (
+        {PAY_METHODS.map((m) => (
           <button key={m} className={`big${method === m ? " on" : ""}`} onClick={() => { setMethod(m); setReference(""); setTendered(""); }}>
             {{ cash: "Cash", mpesa: "M-Pesa", card: "Card", bank: "Bank" }[m]}
           </button>

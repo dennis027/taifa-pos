@@ -183,7 +183,7 @@ export default function Reports() {
             <div className="span-4">
               <Card title="How customers paid">
                 <SplitBar label="Payment method mix" format={ksh}
-                  parts={METHODS.map((m, i) => ({ key: m, label: METHOD_LABEL[m], value: view.mix.get(m) ?? 0, slot: i }))} />
+                  parts={METHODS.filter((m) => m === "cash" || m === "mpesa" || view.mix.get(m)).map((m, i) => ({ key: m, label: METHOD_LABEL[m], value: view.mix.get(m) ?? 0, slot: i }))} />
                 {data.payments_unverified.count > 0 && (
                   <div className="badge warn" style={{ whiteSpace: "normal", padding: "8px 10px" }}>
                     <AlertTriangle size={14} /> {ksh(Number(data.payments_unverified.amount))} in {data.payments_unverified.count} M-Pesa payment(s) not yet verified — not counted above.
