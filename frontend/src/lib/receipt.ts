@@ -33,17 +33,23 @@ export async function buildSnapshot(o: OrderDoc, number: string, kind: ReceiptSn
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const METHOD: Record<string, string> = { cash: "Cash", mpesa: "M-Pesa", card: "Card", bank: "Bank" };
 
+export function receiptDocumentName(s: ReceiptSnapshot): string {
+  const timestamp = new Date(s.issued_at).toISOString().replace(/[:.]/g, "-");
+  return `Taifa-${s.kind}-${s.receipt_number}-${timestamp}`;
+}
+
 /** Receipt HTML for 58/80 mm thermal paper or A4. No limit on the number of lines. */
 export function receiptHtml(s: ReceiptSnapshot, width: "58mm" | "80mm" | "A4" = "80mm"): string {
   const n = (v: string) => amt(Math.round(Number(v) * 100));
   const title = s.kind === "interim_bill" ? "BILL — NOT A RECEIPT" : s.kind === "reprint" ? "RECEIPT (REPRINT)" : "RECEIPT";
+  const documentName = receiptDocumentName(s);
   const rows = s.lines.map((l) => `<tr><td colspan="3">${esc(l.description)}</td></tr>
     <tr class="sub"><td>${esc(l.qty)} × ${n(l.unit_price)}</td><td>${Number(l.discount) ? "−" + n(l.discount) : ""}</td><td class="r">${n(l.total)}</td></tr>`).join("");
   const pays = s.payments.map((p) => `<tr><td colspan="2">${METHOD[p.method] ?? p.method}${p.reference ? " " + esc(p.reference) : ""}${
     p.status !== "confirmed" ? " (unverified)" : ""}</td><td class="r">${n(p.method === "cash" ? p.tendered : p.amount)}</td></tr>`).join("");
   const change = s.payments.reduce((a, p) => a + Number(p.change), 0);
   const page = width === "A4" ? "A4" : `${width} auto`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(s.receipt_number)}</title><style>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(documentName)}</title><style>
   @page { size: ${page}; margin: ${width === "A4" ? "15mm" : "2mm"}; }
   body { font: ${width === "58mm" ? "11px" : "12px"}/1.35 ui-monospace, Menlo, Consolas, monospace; color: #000; margin: 0;
          width: ${width === "A4" ? "auto" : width === "58mm" ? "54mm" : "76mm"}; }
@@ -73,7 +79,7 @@ export function receiptHtml(s: ReceiptSnapshot, width: "58mm" | "80mm" | "A4" = 
 }
 
 /** Print via a hidden iframe (works with OS-installed USB/Bluetooth/network thermal printers). */
-export function printHtml(html: string) {
+export function printHtml(html: string, documentName?: string) {
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(frame);
@@ -82,13 +88,22 @@ export function printHtml(html: string) {
   doc.write(html);
   doc.close();
   setTimeout(() => {
+    const previousTitle = document.title;
+    if (documentName) document.title = documentName;
+    const restoreTitle = () => {
+      document.title = previousTitle;
+      window.removeEventListener("afterprint", restoreTitle);
+      frame.contentWindow?.removeEventListener("afterprint", restoreTitle);
+    };
+    window.addEventListener("afterprint", restoreTitle, { once: true });
+    frame.contentWindow?.addEventListener("afterprint", restoreTitle, { once: true });
     frame.contentWindow?.focus();
     frame.contentWindow?.print();
-    setTimeout(() => frame.remove(), 2000);
+    setTimeout(() => { restoreTitle(); frame.remove(); }, 60000);
   }, 150);
 }
 
 export async function printReceipt(s: ReceiptSnapshot) {
   const width = await getMeta<"58mm" | "80mm" | "A4">("paperWidth", "80mm");
-  printHtml(receiptHtml(s, width));
+  printHtml(receiptHtml(s, width), receiptDocumentName(s));
 }

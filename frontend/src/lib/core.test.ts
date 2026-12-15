@@ -1,8 +1,9 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { db, setMeta, type Product } from "./db";
+import { db, setMeta, type Product, type ReceiptSnapshot } from "./db";
 import { uuidv7 } from "./ids";
 import { addItem, addPayment, businessDay, changeQty, draftOrder, statusOf, totals, voidLine } from "./orders";
+import { receiptDocumentName, receiptHtml } from "./receipt";
 import { describeQty, stockViews } from "./stock";
 import { session } from "./store";
 
@@ -47,6 +48,21 @@ describe("stock maths", () => {
   it("business day follows the cut-off", () => {
     expect(businessDay("06:00", new Date("2026-12-05T00:30:00Z"))).toBe("2026-12-04"); // 03:30 in Nairobi
     expect(businessDay("06:00", new Date("2026-12-05T03:30:00Z"))).toBe("2026-12-05"); // 06:30 in Nairobi
+  });
+});
+
+describe("receipt print names", () => {
+  it("includes a timestamp so print/PDF names are unique", () => {
+    const snapshot = {
+      business: "Taifa", branch: "Club A", address: "", phone: "", kra_pin: "", receipt_number: "TA-P01-000001-R1",
+      order_number: "TA-P01-000001", short_no: 1, table: "", order_type: "walk_in", cashier: "Jane",
+      issued_at: "2026-12-15T10:30:45.123Z", lines: [], subtotal: "0", discount: "0", tax: "0", total: "0",
+      payments: [], paid: "0", pending: "0", balance: "0", footer: "", offline: false, kind: "sale",
+    } as ReceiptSnapshot;
+    const html = receiptHtml(snapshot);
+    const expected = "Taifa-sale-TA-P01-000001-R1-2026-12-15T10-30-45-123Z";
+    expect(html).toContain(`<title>${expected}</title>`);
+    expect(receiptDocumentName(snapshot)).toBe(expected);
   });
 });
 
