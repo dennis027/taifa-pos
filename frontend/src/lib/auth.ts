@@ -62,8 +62,10 @@ interface PinResponse {
 
 /** Identify the staff member from their PIN. Online against the hub, otherwise against cached verifiers. */
 export async function loginWithPin(pin: string, staff: User[]): Promise<"online" | "offline"> {
+  let onlineFailure: NetworkError | null = null;
   try {
-    const res = await api<PinResponse>("auth/pin-login/", { body: { pin }, auth: "device", timeoutMs: 6000 });
+    // Render's free instance may need 30–60 seconds to wake after inactivity.
+    const res = await api<PinResponse>("auth/pin-login/", { body: { pin }, auth: "device", timeoutMs: 90000 });
     const cached = await db.users.get(res.user.id);
     const fresh: User = {
       ...cached,
@@ -117,9 +119,13 @@ export async function loginWithPin(pin: string, staff: User[]): Promise<"online"
       throw e;
     }
     if (!(e instanceof NetworkError)) throw e;
+    onlineFailure = e;
   }
 
   await guardLocalLock("anonymous-login");
+    if (onlineFailure && navigator.onLine) {
+      throw new Error(`Could not reach the hub to verify this PIN. The hosted service may be waking; wait a minute and try again. (${onlineFailure.message})`);
+    }
   const matches: User[] = [];
   let unavailable: Error | null = null;
   for (const user of staff.filter((u) => u.is_active && u.has_pin)) {
