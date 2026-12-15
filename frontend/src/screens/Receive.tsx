@@ -27,11 +27,13 @@ export default function Receive() {
     const branch = await getMeta<Record<string, string> | null>("branch", null);
     const device = await getMeta<Record<string, string> | null>("device", null);
     const user = session.get().user!;
+    const actorToken = await getMeta<string>(`eventToken:${user.id}`, "");
+    if (!actorToken) { toast("Sign in online once on this device before recording offline actions", "bad"); return; }
     await emit([], async () => {
       const n = await nextCounter("grnSeq");
       const number = `${branch?.code}-${device?.code}-GRN${String(n).padStart(5, "0")}`;
       await db.outbox.add({ device_seq: await nextCounter("deviceSeq"), event_id: uuidv7(), type: "grn.posted", occurred_at: new Date().toISOString(),
-        actor_user_id: user.id, status: "pending", attempts: 0, payload: {
+        actor_user_id: user.id, actor_token: actorToken, status: "pending", attempts: 0, payload: {
           grn_id: uuidv7(), number, location_id: location, delivery_note_no: dn, note,
           lines: rows.map((r) => ({ product_id: r.product.id, packaging_id: r.unit ? Number(r.unit) : null, qty: r.qty, unit_cost: r.cost || "0",
             qty_base: toBase(r.product, Number(r.qty), r.unit) })),

@@ -1,7 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Count, F, Sum
+from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework import permissions
@@ -52,7 +52,7 @@ def sales_summary(request):
                                                                          cost=Sum("cost_amount"))
            .order_by("-revenue")[:20])
     by_method = payments.values("method", "status").annotate(s=Sum("amount"), n=Count("id"))
-    by_cashier = (orders.values("opened_by_id", name=F("opened_by__full_name"), username=F("opened_by__username"))
+    by_order_opener = (orders.values("opened_by_id", name=F("opened_by__full_name"), username=F("opened_by__username"))
                   .annotate(total=Sum("total"), n=Count("id")).order_by("-total"))
     by_day = orders.values("business_day").annotate(s=Sum("total"), n=Count("id")).order_by("business_day")
     voided = OrderLine.objects.filter(order__branch=branch, order__business_day__range=(start, end), status="voided")
@@ -71,8 +71,8 @@ def sales_summary(request):
         "by_department": [{"department": r["kind"], "revenue": _d(r["s"])} for r in by_dept],
         "by_payment_method": [{"method": r["method"], "status": r["status"], "amount": _d(r["s"]), "count": r["n"]}
                               for r in by_method],
-        "by_cashier": [{"user_id": str(r["opened_by_id"]), "name": r["name"] or r["username"], "total": _d(r["total"]),
-                        "orders": r["n"]} for r in by_cashier],
+        "by_order_opener": [{"user_id": str(r["opened_by_id"]), "name": r["name"] or r["username"], "order_value": _d(r["total"]),
+                     "orders_opened": r["n"]} for r in by_order_opener],
         "by_day": [{"business_day": r["business_day"].isoformat(), "total": _d(r["s"]), "orders": r["n"]}
                    for r in by_day],
         "top_products": [{"product_id": str(r["product_id"]), "name": r["name"], "qty": str(r["qty"].normalize()),
@@ -187,15 +187,44 @@ def analytics(request):
     categories = (lines.values(name=F("product__category__name"), dept=F("product__category__department_kind"))
                   .annotate(revenue=Sum("line_total")).order_by("-revenue"))
 
-    staff = []
-    for r in (orders.values("opened_by_id", full=F("opened_by__full_name"), username=F("opened_by__username"))
-              .annotate(revenue=Sum("total"), n=Count("id")).order_by("-revenue")):
-        voids = OrderLine.objects.filter(order__branch=branch, order__business_day__range=(start, end),
-                                         status="voided", added_by_id=r["opened_by_id"]).count()
-        disc = lines.filter(added_by_id=r["opened_by_id"]).aggregate(s=Sum("discount_amount"))["s"]
-        staff.append({"name": r["full"] or r["username"], "revenue": _d(r["revenue"]), "orders": r["n"],
-                      "avg_ticket": _d((r["revenue"] or ZERO) / r["n"]) if r["n"] else "0.00",
-                      "voids": voids, "discounts": _d(disc)})
+    staff_by_id = {}
+    opened = (orders.values("opened_by_id", full=F("opened_by__full_name"), username=F("opened_by__username"))
+              .annotate(order_value=Sum("total"), orders_opened=Count("id")))
+    for r in opened:
+        staff_by_id[r["opened_by_id"]] = {
+            "user_id": r["opened_by_id"], "name": r["full"] or r["username"],
+            "order_value_opened": r["order_value"] or ZERO, "orders_opened": r["orders_opened"],
+            "items_entered": ZERO, "discounts_on_active_lines": ZERO,
+            "confirmed_collections": ZERO, "confirmed_payments": 0,
+        }
+    line_activity = (OrderLine.objects.filter(order__in=orders)
+                     .values("added_by_id", full=F("added_by__full_name"), username=F("added_by__username"))
+                     .annotate(items=Sum("qty"), discounts=Sum("discount_amount", filter=Q(status=OrderLine.Status.ACTIVE))))
+    for r in line_activity:
+        row = staff_by_id.setdefault(r["added_by_id"], {
+            "user_id": r["added_by_id"], "name": r["full"] or r["username"],
+            "order_value_opened": ZERO, "orders_opened": 0, "items_entered": ZERO,
+            "discounts_on_active_lines": ZERO, "confirmed_collections": ZERO, "confirmed_payments": 0,
+        })
+        row["items_entered"] = r["items"] or ZERO
+        row["discounts_on_active_lines"] = r["discounts"] or ZERO
+    collections = (Payment.objects.filter(order__in=orders, status=Payment.Status.CONFIRMED)
+                   .values("received_by_id", full=F("received_by__full_name"), username=F("received_by__username"))
+                   .annotate(amount=Sum("amount"), payments=Count("id")))
+    for r in collections:
+        row = staff_by_id.setdefault(r["received_by_id"], {
+            "user_id": r["received_by_id"], "name": r["full"] or r["username"],
+            "order_value_opened": ZERO, "orders_opened": 0, "items_entered": ZERO,
+            "discounts_on_active_lines": ZERO, "confirmed_collections": ZERO, "confirmed_payments": 0,
+        })
+        row["confirmed_collections"] = r["amount"] or ZERO
+        row["confirmed_payments"] = r["payments"]
+    staff = [{**r,
+              "order_value_opened": _d(r["order_value_opened"]),
+             "items_entered": str(r["items_entered"].normalize()) if r["items_entered"] else "0",
+              "discounts_on_active_lines": _d(r["discounts_on_active_lines"]),
+              "confirmed_collections": _d(r["confirmed_collections"])}
+             for r in sorted(staff_by_id.values(), key=lambda row: row["confirmed_collections"], reverse=True)]
 
     wastage_by_reason = (WastageLine.objects.filter(wastage__branch=branch, wastage__business_day__range=(start, end))
                          .values("reason").annotate(value=Sum("cost_value"), n=Count("id")).order_by("-value"))

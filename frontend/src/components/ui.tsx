@@ -67,7 +67,7 @@ export function Toasts() {
   );
 }
 
-/* ---------- Manager approval (works offline with cached verifiers) ---------- */
+/* ---------- Manager approval (verified and issued by the hub) ---------- */
 
 interface ApprovalRequest {
   permission: string;
@@ -77,7 +77,7 @@ interface ApprovalRequest {
 }
 const approvalStore = createStore<{ req: ApprovalRequest | null }>({ req: null });
 
-/** Ask for a manager override. Resolves to an approval id (an approval.granted event is queued) or null. */
+/** Ask for a manager override. Resolves to a server-issued approval id or null. */
 export function requestApproval(permission: string, action: string, subject: { type: string; id: string }): Promise<string | null> {
   return new Promise((resolve) => approvalStore.set({ req: { permission, action, subject, resolve } }));
 }
@@ -102,9 +102,9 @@ export function ApprovalHost() {
     if (!reason.trim()) { setErr("Enter a reason"); return; }
     setBusy(true); setErr("");
     try {
-      const ok = await verifyApprover(who, pin, req.permission);
-      if (!ok) { setErr(`${who.name} does not have permission to approve this`); return; }
-      close(await approvalEvent(req.permission, who.id, reason.trim(), req.subject));
+      const approvalId = await verifyApprover(who, pin, req.permission, reason.trim(), req.subject);
+      if (!approvalId) { setErr(`${who.name} does not have permission to approve this`); return; }
+      close(await approvalEvent(approvalId, req.permission, who.id, reason.trim(), req.subject));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -115,7 +115,8 @@ export function ApprovalHost() {
     <Modal title="🔒 Admin approval required" onClose={() => close(null)}>
       <div><b>{req.action}</b><div className="muted">Requires permission “{req.permission}”</div></div>
       <label>Reason<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. customer changed mind" autoFocus /></label>
-      {!managers.length && <div className="warn">No other user on this device can approve this. An administrator must log in here once while online.</div>}
+      {!managers.length && <div className="warn">No other user on this device can approve this. The manager must be available to verify their PIN with the hub.</div>}
+      <div className="muted small">Manager overrides require a live connection.</div>
       <div className="seg">
         {managers.map((m) => <button key={m.id} className={who?.id === m.id ? "on" : ""} onClick={() => setWho(m)}>{m.name}</button>)}
       </div>

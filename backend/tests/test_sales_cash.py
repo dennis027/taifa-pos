@@ -80,7 +80,8 @@ def test_shift_expected_cash_formula(world):
     sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=10)
     sales.add_payment(c, order, payment_id=uuid7(), method="cash", amount=3500, shift=shift)
     approval = ApprovalRecord.objects.create(branch=w.branch, permission_code="cash.withdrawal",
-                                             requested_by=w.cashier, approved_by=w.manager)
+                                             requested_by=w.cashier, approved_by=w.manager, subject_type="shift",
+                                             subject_id=str(shift.pk), approver_was_authorized=True)
     cash.drawer_movement(c, shift, movement_id=uuid7(), kind="withdrawal", amount=2000, approval_id=approval.pk)
     cash.drawer_movement(ctx(w, w.manager), shift, movement_id=uuid7(), kind="expense", amount=300,
                          note="Ice", category="supplies")
@@ -97,6 +98,60 @@ def test_shift_expected_cash_formula(world):
     cash.review_shift(shift, reviewer=w.manager, approve=True)
 
 
+def test_shift_cannot_close_with_unsettled_orders(world):
+    import pytest
+
+    w = world
+    c = ctx(w)
+    shift = cash.open_shift(c, shift_id=uuid7(), number="S-open-order", opening_float=0)
+    order = sales.open_order(c, order_id=uuid7(), number="N-open-order", shift=shift)
+    with pytest.raises(cash.ShiftError, match="1 order"):
+        cash.close_shift(c, shift, counted_cash=0)
+
+    sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=1)
+    sales.add_payment(c, order, payment_id=uuid7(), method="cash", amount=100, shift=shift)
+    order.refresh_from_db()
+    # A partially paid order also prevents close.
+    with pytest.raises(cash.ShiftError, match="1 order"):
+        cash.close_shift(c, shift, counted_cash=100)
+    # Pending M-Pesa covering the remainder is still unsettled until Safaricom confirms it.
+    sales.add_payment(c, order, payment_id=uuid7(), method="mpesa", amount=250, reference="manual-code", shift=shift)
+    order.refresh_from_db()
+    assert order.status == "awaiting_verification"
+    with pytest.raises(cash.ShiftError, match="1 order"):
+        cash.close_shift(c, shift, counted_cash=100)
+
+
+def test_closed_shift_rejects_late_cash_payment_but_keeps_mpesa_callback(world):
+    import pytest
+
+    from apps.sales.models import MpesaTransaction
+
+    w = world
+    c = ctx(w)
+    shift = cash.open_shift(c, shift_id=uuid7(), number="S-closed", opening_float=0)
+    order = sales.open_order(c, order_id=uuid7(), number="N-closed", shift=shift)
+    sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=1)
+    sales.add_payment(c, order, payment_id=uuid7(), method="cash", amount=350, shift=shift)
+    cash.close_shift(c, shift, counted_cash=350)
+    late_order = sales.open_order(c, order_id=uuid7(), number="N-late")
+    sales.add_line(c, late_order, line_id=uuid7(), serving=w.tusker_btl, qty=1)
+    with pytest.raises(cash.ShiftError, match="closed"):
+        sales.add_payment(c, late_order, payment_id=uuid7(), method="cash", amount=350, shift=shift)
+
+    # A pending M-Pesa add-on can be confirmed after close without changing drawer cash.
+    txn = MpesaTransaction.objects.create(branch=w.branch, kind="stk", checkout_request_id="ws_CO_LATE", amount=50,
+                                          status=MpesaTransaction.Status.PENDING)
+    pending = sales.add_payment(c, order, payment_id=uuid7(), method="mpesa", amount=50,
+                                reference="ws_CO_LATE")
+    txn.status = MpesaTransaction.Status.CONFIRMED
+    txn.save(update_fields=["status"])
+    sales.apply_mpesa_result(txn)
+    pending.refresh_from_db()
+    assert pending.status == Payment.Status.CONFIRMED
+    assert cash.expected_cash(shift) == Decimal("350")
+
+
 def test_one_open_shift_per_cashier(world):
     import pytest
     c = ctx(world)
@@ -106,27 +161,41 @@ def test_one_open_shift_per_cashier(world):
 
 
 def test_discount_above_limit_raises_alert_unless_approved(world):
+    import pytest
+
+    from apps.sales.services import SalesError
+
     w = world
     c = ctx(w)
     order = sales.open_order(c, order_id=uuid7(), number="N1")
     sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=1, discount_amount=10)  # 2.9% ok (limit 5)
     assert not SyncAlert.objects.filter(kind="discount_limit").exists()
-    sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=1, discount_amount=100)  # 28%
-    assert SyncAlert.objects.filter(kind="discount_limit").count() == 1
+    with pytest.raises(SalesError, match="manager approval"):
+        sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=1, discount_amount=100)  # 28%
+    assert not SyncAlert.objects.filter(kind="discount_limit").exists()
     approval = ApprovalRecord.objects.create(branch=w.branch, permission_code="sales.discount.unlimited",
-                                             requested_by=w.cashier, approved_by=w.manager)
+                                             requested_by=w.cashier, approved_by=w.manager, subject_type="order",
+                                             subject_id=str(order.pk), approver_was_authorized=True)
     sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=1, discount_amount=100,
                    approval_id=approval.pk)
-    assert SyncAlert.objects.filter(kind="discount_limit").count() == 1
+    assert not SyncAlert.objects.filter(kind="discount_limit").exists()
 
 
 def test_void_after_payment_needs_approval(world):
+    import pytest
+
     w = world
+    from apps.sales.services import SalesError
+
     c = ctx(w)
     order = sales.open_order(c, order_id=uuid7(), number="N1")
     l1 = sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=2)
     sales.void_line(c, sales.add_line(c, order, line_id=uuid7(), serving=w.tusker_btl, qty=1), reason="mistake")
     assert not SyncAlert.objects.filter(kind="revoked_user_action").exists()  # before payment: free
-    sales.add_payment(c, order, payment_id=uuid7(), method="cash", amount=100)
-    sales.void_line(c, l1, reason="after pay")
-    assert SyncAlert.objects.filter(kind="revoked_user_action").exists()
+    shift = cash.open_shift(c, shift_id=uuid7(), number="S-void", opening_float=0)
+    sales.add_payment(c, order, payment_id=uuid7(), method="cash", amount=100, shift=shift)
+    with pytest.raises(SalesError, match="manager approval"):
+        sales.void_line(c, l1, reason="after pay")
+    l1.refresh_from_db()
+    assert l1.status == "active"
+    assert not SyncAlert.objects.filter(kind="revoked_user_action").exists()

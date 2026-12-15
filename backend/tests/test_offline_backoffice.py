@@ -1,5 +1,8 @@
 """Back-office changes made on a device while offline arrive as sync events."""
 from decimal import Decimal
+from datetime import timedelta
+
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Product, ProductCategory
@@ -108,6 +111,30 @@ def test_stocktake_counted_offline(world, device_client):
     assert line.expected_qty == Decimal("24") and line.variance_qty == Decimal("-2")
 
 
+def test_offline_stocktake_uses_original_cutoff_not_submission_time(world, device_client):
+    from apps.inventory.models import MovementType
+    from apps.inventory.services import MovementSpec, post_movements
+
+    w = world
+    started_at = timezone.now() - timedelta(minutes=10)
+    post_movements([MovementSpec(w.counter, w.tusker, MovementType.OPENING_BALANCE, Decimal("24"), unit_cost=0)],
+                   branch=w.branch, business_day=w.branch.business_day_for(started_at - timedelta(minutes=1)),
+                   occurred_at=started_at - timedelta(minutes=1), source_type="test", source_id="count-opening")
+    post_movements([MovementSpec(w.counter, w.tusker, MovementType.SALE, Decimal("-5"))],
+                   branch=w.branch, business_day=w.branch.business_day_for(started_at + timedelta(minutes=2)),
+                   occurred_at=started_at + timedelta(minutes=2), source_type="test", source_id="count-sale")
+    sid = str(uuid7())
+    [result] = push(device_client, [event(w, "stocktake.submitted", {
+        "session_id": sid, "location_id": str(w.counter.pk), "kind": "spot", "cutoff_at": started_at.isoformat(),
+        "counts": [{"product_id": str(w.tusker.pk), "counted_qty": "24"}],
+    }, user=w.storekeeper)])
+    assert result["status"] == "accepted", result
+    session = StockSession.objects.get(pk=sid)
+    assert session.cutoff_at == started_at
+    line = session.lines.get()
+    assert line.expected_qty == Decimal("24") and line.variance_qty == Decimal("0")
+
+
 def test_pull_sends_role_permissions(world, device_client):
     r = device_client.get("/api/sync/pull/")
     roles = r.json()["role_permissions"]
@@ -135,10 +162,12 @@ def test_count_started_online_submitted_offline(world, device_client):
     w = world
     stock(w, w.counter, w.tusker, 24)
     session = inv.start_session(location=w.counter, kind="spot", counted_by=w.storekeeper)
+    original_cutoff = session.cutoff_at
     counts = [{"product_id": str(w.tusker.pk), "counted_qty": "23"}]
     payload = {"session_id": str(session.pk), "location_id": str(w.counter.pk), "kind": "spot", "counts": counts}
     [r] = push(device_client, [event(w, "stocktake.submitted", payload, user=w.storekeeper)])
     assert r["status"] == "accepted", r
     session.refresh_from_db()
-    assert session.status == "submitted" and session.lines.get().counted_qty == 23
+    assert session.status == "submitted" and session.cutoff_at == original_cutoff
+    assert session.lines.get().counted_qty == 23
     assert StockSession.objects.count() == 1

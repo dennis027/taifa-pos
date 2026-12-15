@@ -3,11 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../components/layout";
 import { Modal } from "../components/ui";
 import { api, NetworkError } from "../lib/api";
-import { db, type Product } from "../lib/db";
+import { db, getMeta, type Product } from "../lib/db";
 import { emit } from "../lib/events";
 import { uuidv7 } from "../lib/ids";
 import { cached, offlineNote, QUEUED, saveChange } from "../lib/offline";
 import { can, session, syncState, toast } from "../lib/store";
+import { businessDay } from "../lib/orders";
 
 interface Session { local?: boolean; id: string; location_id: string; location: string; kind: string; status: string; business_day: string; cutoff_at: string; counted_by: string; lines: Line[] | null; total_variance_value?: string }
 interface Line { product_id: string; product?: string; unit?: string; opening?: string; received?: string; sold?: string; wastage?: string;
@@ -21,6 +22,7 @@ const n = (v?: string) => (v === undefined ? "" : String(Math.round(Number(v) * 
  */
 export default function Count() {
   const online = syncState.use((s) => s.hubReachable);
+  const branch = useLiveQuery(() => getMeta<Record<string, string> | null>("branch", null), []);
   const locations = useLiveQuery(() => db.locations.toArray(), []) ?? [];
   const waiting = useLiveQuery(() => db.outbox.where("status").equals("pending").filter((e) => e.type === "stocktake.submitted").toArray(), []) ?? [];
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -39,18 +41,22 @@ export default function Count() {
   useEffect(() => { void load(); }, [load, online]);
 
   const me = session.get().user;
-  const localSession = (location_id: string, kind: string): Session => ({
-    local: true, id: uuidv7(), location_id, location: locations.find((l) => l.id === location_id)?.name ?? "", kind,
-    status: "counting", business_day: new Date().toISOString().slice(0, 10), cutoff_at: new Date().toISOString(),
-    counted_by: me?.name ?? "", lines: null,
-  });
+  const localSession = async (location_id: string, kind: string): Promise<Session> => {
+    const cutoff = new Date();
+    const cutoff_at = cutoff.toISOString();
+    return {
+      local: true, id: uuidv7(), location_id, location: locations.find((l) => l.id === location_id)?.name ?? "", kind,
+      status: "counting", business_day: businessDay(branch?.business_day_cutoff ?? "06:00", cutoff), cutoff_at,
+      counted_by: me?.name ?? "", lines: null,
+    };
+  };
   const start = async (location_id: string, kind: string) => {
-    if (!syncState.get().hubReachable || !session.get().jwt) return setActive(localSession(location_id, kind));
+    if (!syncState.get().hubReachable || !session.get().jwt) return setActive(await localSession(location_id, kind));
     try {
       const s = await api<Session>("inventory/sessions/", { body: { location_id, kind } });
       setActive(s); void load();
     } catch (e) {
-      if (e instanceof NetworkError) setActive(localSession(location_id, kind));
+      if (e instanceof NetworkError) setActive(await localSession(location_id, kind));
       else toast((e as Error).message, "bad");
     }
   };
@@ -64,9 +70,10 @@ export default function Count() {
     }
   };
   const pendingRows: Session[] = waiting.map((e) => {
-    const p = e.payload as { session_id: string; location_id: string; kind: string };
+    const p = e.payload as { session_id: string; location_id: string; kind: string; cutoff_at?: string };
+    const cutoff_at = p.cutoff_at ?? e.occurred_at;
     return { local: true, id: p.session_id, location_id: p.location_id, location: locations.find((l) => l.id === p.location_id)?.name ?? "",
-      kind: p.kind, status: "waiting to send", business_day: e.occurred_at.slice(0, 10), cutoff_at: e.occurred_at, counted_by: "", lines: null };
+      kind: p.kind, status: "waiting to send", business_day: businessDay(branch?.business_day_cutoff ?? "06:00", new Date(cutoff_at)), cutoff_at, counted_by: "", lines: null };
   });
   const rows = [...pendingRows, ...sessions.filter((s) => !pendingRows.some((p) => p.id === s.id))];
   return (
@@ -135,7 +142,8 @@ function CountEntry({ s, onDone }: { s: Session; onDone: () => void }) {
         setBusy(true);
         try {
           const list = products.filter((p) => total(p) !== null).map((p) => ({ product_id: p.id, counted_qty: String(total(p)), breakdown: counts[p.id] }));
-          const event = { type: "stocktake.submitted", payload: { session_id: s.id, location_id: s.location_id, kind: s.kind, counts: list } };
+          const event = { type: "stocktake.submitted", payload: { session_id: s.id, location_id: s.location_id, kind: s.kind,
+            ...(s.local ? { cutoff_at: s.cutoff_at } : {}), counts: list } };
           // A count started offline only exists on this device: always queue it. Otherwise try the server first.
           const how = s.local ? (await emit([event]), "queued" as const)
             : await saveChange({ online: () => api(`inventory/sessions/${s.id}/submit/`, { body: { counts: list } }), event });

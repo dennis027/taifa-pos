@@ -24,6 +24,8 @@ export async function emit(events: NewEvent[], apply?: () => Promise<void>): Pro
     for (const e of events) {
       const actor = e.actorId ?? user?.id;
       if (!actor) throw new Error("No user is logged in");
+      const actorToken = await db.meta.get(`eventToken:${actor}`);
+      if (!actorToken?.value) throw new Error("Sign in online once on this device before recording offline actions");
       const seq = await nextCounter("deviceSeq");
       const ev: OutboxEvent = {
         device_seq: seq,
@@ -31,6 +33,7 @@ export async function emit(events: NewEvent[], apply?: () => Promise<void>): Pro
         type: e.type,
         occurred_at: new Date().toISOString(),
         actor_user_id: actor,
+        actor_token: String(actorToken.value),
         payload: e.payload,
         status: "pending",
         attempts: 0,

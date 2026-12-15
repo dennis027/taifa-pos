@@ -2,6 +2,8 @@
 
 Status: Draft for review · Date: 2026-12-01
 
+> **Target design only, not the current release.** This document describes the planned two-tier hub/HQ system and future services. The implemented release currently supports one API/branch hub and device↔API sync only; HQ relay, branch consolidation, Redis/Celery jobs, KDS, eTIMS and inter-branch workflows are not implemented. See the repository README's “Not built yet” list for the current boundary.
+
 ---
 
 ## 1. Key architectural decision: "Branch Hub + Cloud HQ"

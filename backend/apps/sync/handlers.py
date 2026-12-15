@@ -1,6 +1,11 @@
 """Event type -> service call. Every device write arrives through here (online or after being offline)."""
 
+from datetime import timedelta
 from decimal import Decimal
+
+from django.conf import settings
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from apps.accounts import staff as staff_svc
 from apps.accounts.models import ApprovalRecord, User, has_perm
@@ -58,29 +63,31 @@ def _opt_shift(ctx, pk):
 
 
 def h_approval_granted(ctx, p):
-    approver = User.objects.filter(pk=p.get("approved_by"), organization=ctx.branch.organization).first()
-    if approver is None:
-        raise EventRejected("Unknown approver")
-    if ApprovalRecord.objects.filter(pk=p["approval_id"]).exists():
+    rec = ApprovalRecord.objects.select_for_update().filter(pk=p.get("approval_id"), branch=ctx.branch).first()
+    if rec is None:
+        raise EventRejected("Approval must be verified online by the server before it can be used")
+    if (str(rec.approved_by_id) != str(p.get("approved_by"))
+            or rec.requested_by_id != ctx.actor.pk
+            or not ctx.actor.is_active
+            or not rec.approved_by.is_active
+            or rec.permission_code != p.get("permission_code")
+            or not has_perm(rec.approved_by, ctx.branch, rec.permission_code)
+            or rec.subject_type != p.get("subject_type", "")
+            or rec.subject_id != str(p.get("subject_id", ""))):
+        raise EventRejected("Approval event does not match the server-verified approval")
+    details = rec.details or {}
+    if details.get("event_recorded"):
         return
-    authorized = approver.is_active and has_perm(approver, ctx.branch, p["permission_code"])
-    rec = ApprovalRecord.objects.create(
-        id=p["approval_id"], branch=ctx.branch, permission_code=p["permission_code"], requested_by=ctx.actor,
-        approved_by=approver, reason=p.get("reason", "")[:300], subject_type=p.get("subject_type", ""),
-        subject_id=str(p.get("subject_id", "")), details=p.get("details") or {}, device=ctx.device,
-        occurred_at=ctx.occurred_at, approver_was_authorized=authorized,
-    )
-    if not authorized:
-        from apps.sync.models import SyncAlert
-        ctx.alert(SyncAlert.Kind.UNAUTHORIZED_APPROVAL,
-                  f"{approver} approved '{p['permission_code']}' without holding that permission", rec,
-                  SyncAlert.Severity.CRITICAL)
-    audit("approval.granted", rec, user=approver, device=ctx.device, branch=ctx.branch,
+    details["event_recorded"] = True
+    rec.details = details
+    rec.save(update_fields=["details"])
+    audit("approval.granted", rec, user=rec.approved_by, device=ctx.device, branch=ctx.branch,
           after={"permission": rec.permission_code, "requested_by": str(ctx.actor)}, reason=rec.reason,
           occurred_at=ctx.occurred_at, reference=ctx.event_id or "")
 
 
 def h_shift_opened(ctx, p):
+    _require(ctx, "cash.open_shift")
     try:
         cash.open_shift(ctx, shift_id=p["shift_id"], number=p["number"], opening_float=p["opening_float"],
                         denominations=p.get("denominations"))
@@ -89,6 +96,7 @@ def h_shift_opened(ctx, p):
 
 
 def h_shift_closed(ctx, p):
+    _require(ctx, "cash.open_shift")
     shift = _get(CashierShift, ctx, p.get("shift_id"), deferred=True, label="shift")
     try:
         cash.close_shift(ctx, shift, counted_cash=p["counted_cash"], denominations=p.get("denominations"),
@@ -98,6 +106,7 @@ def h_shift_closed(ctx, p):
 
 
 def h_cash_movement(ctx, p):
+    _require(ctx, "cash.open_shift")
     shift = _get(CashierShift, ctx, p.get("shift_id"), deferred=True, label="shift")
     if p.get("kind") not in ("withdrawal", "expense", "pay_in"):
         raise EventRejected("Only withdrawal / expense / pay_in can be recorded directly")
@@ -110,6 +119,7 @@ def h_cash_movement(ctx, p):
 
 
 def h_order_opened(ctx, p):
+    _require(ctx, "pos.access")
     if Order.objects.filter(pk=p.get("order_id")).exists():
         raise EventRejected("Order already exists")
     dept = Department.objects.filter(pk=p["department_id"], branch=ctx.branch).first() if p.get("department_id") else None
@@ -120,6 +130,7 @@ def h_order_opened(ctx, p):
 
 
 def h_order_updated(ctx, p):
+    _require(ctx, "pos.access")
     order = _get(Order, ctx, p.get("order_id"), deferred=True, label="order")
     before = {"table": order.table_label, "customer": order.customer_name, "note": order.note}
     for field_name, key in (("table_label", "table_label"), ("customer_name", "customer_name"), ("note", "note"),
@@ -133,6 +144,7 @@ def h_order_updated(ctx, p):
 
 
 def h_line_added(ctx, p):
+    _require(ctx, "pos.access")
     order = _get(Order, ctx, p.get("order_id"), deferred=True, label="order")
     if OrderLine.objects.filter(pk=p.get("line_id")).exists():
         raise EventRejected("Line already exists")
@@ -143,6 +155,7 @@ def h_line_added(ctx, p):
 
 
 def h_line_qty_changed(ctx, p):
+    _require(ctx, "pos.access")
     line = _get(OrderLine, ctx, p.get("line_id"), deferred=True, label="line")
     if line.order.branch_id != ctx.branch.pk:
         raise EventRejected("Line belongs to another branch")
@@ -150,6 +163,7 @@ def h_line_qty_changed(ctx, p):
 
 
 def h_line_voided(ctx, p):
+    _require(ctx, "pos.access")
     line = _get(OrderLine, ctx, p.get("line_id"), deferred=True, label="line")
     if line.order.branch_id != ctx.branch.pk:
         raise EventRejected("Line belongs to another branch")
@@ -158,25 +172,32 @@ def h_line_voided(ctx, p):
 
 
 def h_payment_added(ctx, p):
+    _require(ctx, "sales.take_payment")
     order = _get(Order, ctx, p.get("order_id"), deferred=True, label="order")
-    sales.add_payment(ctx, order, payment_id=p["payment_id"], method=p["method"], amount=p["amount"],
-                      tendered=p.get("tendered"), change_given=p.get("change_given") or 0,
-                      reference=p.get("reference", ""), phone=p.get("phone", ""),
-                      shift=_opt_shift(ctx, p.get("shift_id")))
+    try:
+        sales.add_payment(ctx, order, payment_id=p["payment_id"], method=p["method"], amount=p["amount"],
+                          tendered=p.get("tendered"), change_given=p.get("change_given") or 0,
+                          reference=p.get("reference", ""), phone=p.get("phone", ""),
+                          shift=_opt_shift(ctx, p.get("shift_id")))
+    except cash.ShiftError as e:
+        raise EventRejected(str(e))
 
 
 def h_order_cancelled(ctx, p):
+    _require(ctx, "pos.access")
     order = _get(Order, ctx, p.get("order_id"), deferred=True, label="order")
     sales.cancel_order(ctx, order, reason=p.get("reason", ""), approval_id=p.get("approval_id"))
 
 
 def h_receipt_issued(ctx, p):
+    _require(ctx, "pos.access")
     order = _get(Order, ctx, p.get("order_id"), deferred=True, label="order")
     sales.issue_receipt(ctx, order, receipt_id=p["receipt_id"], number=p["number"], kind=p.get("kind", "sale"),
                         snapshot=p.get("snapshot"))
 
 
 def h_wastage_recorded(ctx, p):
+    _require(ctx, "inventory.wastage")
     location = _get(StockLocation, ctx, p.get("location_id"), label="location")
     lines = [{"product": _org_filter(Product, ctx, l["product_id"], "product"), "qty": l["qty"],
               "reason": l["reason"]} for l in p.get("lines", [])]
@@ -191,6 +212,7 @@ def h_wastage_recorded(ctx, p):
 
 
 def h_grn_posted(ctx, p):
+    _require(ctx, "inventory.receive")
     location = _get(StockLocation, ctx, p.get("location_id"), label="location")
     supplier = None
     if p.get("supplier_id"):
@@ -327,8 +349,17 @@ def h_stocktake_submitted(ctx, p):
     kind = p.get("kind")
     if kind not in StockSession.Kind.values:
         raise EventRejected(f"Unknown count kind {kind}")
+    raw_cutoff = p.get("cutoff_at")
+    if raw_cutoff is None:
+        cutoff_at = ctx.occurred_at
+    elif not isinstance(raw_cutoff, str) or (cutoff_at := parse_datetime(raw_cutoff)) is None:
+        raise EventRejected("Count cut-off timestamp is invalid")
+    if timezone.is_naive(cutoff_at):
+        cutoff_at = timezone.make_aware(cutoff_at)
+    if cutoff_at > timezone.now() + timedelta(seconds=settings.TAIFA["CLOCK_SKEW_ALERT_SECONDS"]):
+        raise EventRejected("Count cut-off cannot be in the future")
     session = inv.start_session(location=location, kind=kind, counted_by=ctx.actor, session_id=p.get("session_id"),
-                                cutoff_at=ctx.occurred_at)
+                                cutoff_at=cutoff_at)
     inv.submit_counts(session, counts=counts, user=ctx.actor)
 
 

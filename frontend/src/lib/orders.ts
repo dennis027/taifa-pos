@@ -51,9 +51,14 @@ const pad = (n: number, w: number) => String(n).padStart(w, "0");
 
 export function businessDay(cutoff = "06:00", at = new Date()): string {
   const [h, m] = cutoff.split(":").map(Number);
-  const d = new Date(at);
-  if (d.getHours() * 60 + d.getMinutes() < h * 60 + m) d.setDate(d.getDate() - 1);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}`;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(at);
+  const value = (type: string) => parts.find((p) => p.type === type)?.value ?? "0";
+  const date = new Date(Date.UTC(Number(value("year")), Number(value("month")) - 1, Number(value("day"))));
+  if (Number(value("hour")) * 60 + Number(value("minute")) < h * 60 + m) date.setUTCDate(date.getUTCDate() - 1);
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1, 2)}-${pad(date.getUTCDate(), 2)}`;
 }
 
 export async function currentBusinessDay(): Promise<string> {
@@ -141,10 +146,13 @@ export async function addItem(o: OrderDoc, product: Product, serving: Serving, q
 async function emitInTx(events: NewEvent[]) {
   const user = session.get().user!;
   for (const e of events) {
+    const actor = e.actorId ?? user.id;
+    const actorToken = await getMeta<string>(`eventToken:${actor}`, "");
+    if (!actorToken) throw new Error("Sign in online once on this device before recording offline actions");
     const seq = await nextCounter("deviceSeq");
     await db.outbox.add({
       device_seq: seq, event_id: uuidv7(), type: e.type, occurred_at: new Date().toISOString(),
-      actor_user_id: e.actorId ?? user.id, payload: e.payload, status: "pending", attempts: 0,
+      actor_user_id: actor, actor_token: actorToken, payload: e.payload, status: "pending", attempts: 0,
     });
   }
 }
@@ -194,6 +202,7 @@ export async function addPayment(o: OrderDoc, p: Omit<PaymentDoc, "id" | "occurr
   const order = structuredClone(o);
   const user = session.get().user!;
   const shift = await openShiftFor(user.id);
+  if (p.method === "cash" && !shift) throw new Error("Open your cash shift before taking a cash payment");
   const payment: PaymentDoc = { ...p, id: uuidv7(), occurred_at: new Date().toISOString() };
   order.payments.push(payment);
   await emit([{ type: "order.payment_added", payload: {
@@ -240,8 +249,8 @@ export async function issueReceipt(o: OrderDoc, kind: "sale" | "interim_bill") {
   return { snapshot, order };
 }
 
-export async function approvalEvent(permission: string, approverId: string, reason: string, subject: { type: string; id: string }): Promise<string> {
-  const approvalId = uuidv7();
+export async function approvalEvent(approvalId: string, permission: string, approverId: string, reason: string,
+  subject: { type: string; id: string }): Promise<string> {
   await emit([{ type: "approval.granted", payload: { approval_id: approvalId, permission_code: permission, approved_by: approverId,
     reason, subject_type: subject.type, subject_id: subject.id } }]);
   return approvalId;

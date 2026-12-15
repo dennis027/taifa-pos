@@ -13,7 +13,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from apps.accounts.models import ApprovalRecord, User, effective_permissions
+from apps.accounts.models import ApprovalRecord, User, effective_permissions, has_perm
 from apps.audit.models import audit
 from apps.catalog.models import BranchProduct, PriceList, Product, ProductServing, price_for
 from apps.core.ids import uuid7
@@ -52,18 +52,41 @@ class Ctx:
 
 
 def check_authority(ctx: Ctx, code: str, approval_id, subject, what: str) -> ApprovalRecord | None:
-    """Return the approval used (if any). Raise an alert if neither the actor nor an approver had authority."""
+    """Return a matching one-use approval, or reject an action that lacks authority."""
     if code in ctx.perms():
         return None
     approval = None
     if approval_id:
         approval = ApprovalRecord.objects.filter(pk=approval_id, branch=ctx.branch).first()
-    if approval and approval.permission_code == code and approval.approver_was_authorized:
-        return approval
+    subject_type = "order" if isinstance(subject, Order) else "shift" if hasattr(subject, "cashier_id") else ""
+    valid = (
+        approval is not None
+        and approval.permission_code == code
+        and approval.approver_was_authorized
+        and approval.approved_by.is_active
+        and approval.requested_by.is_active
+        and ctx.actor.is_active
+        and approval.requested_by_id == ctx.actor.pk
+        and approval.subject_type == subject_type
+        and approval.subject_id == str(subject.pk)
+        and has_perm(approval.approved_by, ctx.branch, code)
+        and approval.used_at is None
+    )
+    if valid:
+        # Consume inside the caller's transaction so this and the protected
+        # action commit or roll back together. The conditional update is the
+        # single-use gate when concurrent requests race for the same approval.
+        used_at = timezone.now()
+        consumed = ApprovalRecord.objects.filter(
+            pk=approval.pk, branch=ctx.branch, used_at__isnull=True,
+        ).update(used_at=used_at)
+        if consumed == 1:
+            approval.used_at = used_at
+            return approval
     ctx.alert(SyncAlert.Kind.UNAUTHORIZED_APPROVAL if approval else SyncAlert.Kind.REVOKED_USER_ACTION,
-              f"{what} by {ctx.actor} without '{code}' permission or valid approval", subject,
+              f"{what} by {ctx.actor} without '{code}' permission or a matching unused approval", subject,
               SyncAlert.Severity.CRITICAL)
-    return approval
+    raise SalesError(f"{what} requires permission '{code}' or a valid unused manager approval")
 
 
 def _sale_location(ctx: Ctx, product: Product) -> StockLocation | None:
@@ -89,6 +112,12 @@ def open_order(ctx: Ctx, *, order_id, number: str, short_no: int = 0, order_type
         raise SalesError("Order already exists")
     if not number:
         raise SalesError("Order number is required")
+    if shift is not None:
+        from apps.cash.models import CashierShift
+        current_shift = CashierShift.objects.filter(pk=shift.pk, branch=ctx.branch).first()
+        if current_shift is None or current_shift.status != CashierShift.Status.OPEN:
+            raise SalesError("Orders cannot be opened on a closed or invalid shift")
+        shift = current_shift
     order = Order.objects.create(
         id=order_id, branch=ctx.branch, department=department, business_day=_business_day(ctx, shift),
         number=number, short_no=short_no, order_type=order_type, table_label=table_label,
@@ -167,12 +196,13 @@ def _check_discount(ctx: Ctx, order: Order, line: OrderLine, approval_id):
     limit = limit if limit is not None else Decimal(100)
     if pct <= limit:
         return
-    approval = ApprovalRecord.objects.filter(pk=approval_id, branch=ctx.branch).first() if approval_id else None
-    if approval and approval.approver_was_authorized and approval.permission_code in (
-            "sales.discount.unlimited", "sales.discount"):
+    try:
+        check_authority(ctx, "sales.discount.unlimited", approval_id, order, "Discount above limit")
         return
-    ctx.alert(SyncAlert.Kind.DISCOUNT_LIMIT,
-              f"{pct:.1f}% discount on {line.description} by {ctx.actor} exceeds limit {limit}%", order)
+    except SalesError:
+        raise SalesError(
+            f"Discount exceeds your {limit}% limit and needs a valid manager approval"
+        ) from None
 
 
 def _consumption_specs(ctx: Ctx, product: Product, serving: ProductServing, qty: Decimal):
@@ -349,13 +379,20 @@ def recompute_order(ctx: Ctx | None, order: Order) -> Order:
 @transaction.atomic
 def add_payment(ctx: Ctx, order: Order, *, payment_id, method: str, amount, tendered=None, change_given=ZERO,
                 reference="", phone="", shift=None, mpesa_status=None) -> Payment:
-    from apps.cash.services import record_cash_movement
+    from apps.cash.models import CashierShift
+    from apps.cash.services import ShiftError, record_cash_movement
 
     amount = Decimal(str(amount))
     if amount <= 0:
         raise SalesError("Payment amount must be positive")
     if method not in Payment.Method.values:
         raise SalesError(f"Unknown payment method {method}")
+    if method == Payment.Method.CASH and shift is None:
+        raise SalesError("Cash payments must be recorded against an open shift")
+    if shift is not None:
+        shift = CashierShift.objects.select_for_update().filter(pk=shift.pk, branch=ctx.branch).first()
+        if shift is None or shift.status != CashierShift.Status.OPEN:
+            raise ShiftError("Payments cannot be recorded on a closed or invalid shift")
     if Payment.objects.filter(pk=payment_id).exists():
         raise SalesError("Payment already exists")
     if order.status == Order.Status.CANCELLED:

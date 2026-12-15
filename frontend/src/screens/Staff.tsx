@@ -65,7 +65,7 @@ function AddDialog({ list, onClose, onDone }: { list: Member[]; onClose: () => v
         throw new Error(`${clean} is already on the staff list — use a different name (e.g. add a surname initial)`);
       }
       const id = uuidv7();
-      // Stored on this device so they can log in here at once, even offline.
+      // Cache the PIN verifier for offline login; server-signed event proof is issued after their first online login.
       const verifier = await makeVerifier(id, pin);
       const permissions = await rolePermissions(role);
       const how = await saveChange({
@@ -74,6 +74,8 @@ function AddDialog({ list, onClose, onDone }: { list: Member[]; onClose: () => v
         apply: async () => {
           await db.users.put({ id, username: "", name: clean, is_active: true, has_pin: true, pin_stamp: "local", permissions });
           await db.verifiers.put(verifier);
+          await db.meta.delete(`eventToken:${id}`);
+          await db.meta.delete(`eventTokenStamp:${id}`);
           await updateCached<Member[]>("staff", (l) => [...l, { id, name: clean, phone: "", role, is_active: true, locked: false, has_pin: true, last_login: null }]);
         },
       });
@@ -88,7 +90,7 @@ function AddDialog({ list, onClose, onDone }: { list: Member[]; onClose: () => v
         <RolePicker value={role} onChange={setRole} />
         <PinFields label="PIN for logging in" pin={pin} setPin={setPin} again={again} setAgain={setAgain} />
         {again.length >= 4 && pin !== again && <div className="bad small">The two PINs don't match.</div>}
-        <div className="muted small">Tell {name.trim() || "them"} the PIN. They tap their name on the login screen and type it.</div>
+        <div className="muted small">Tell {name.trim() || "them"} the PIN. They can sign in offline here; to record offline actions, they must first sign in online once.</div>
         {err && <div className="badge bad" role="alert" style={{ whiteSpace: "normal", padding: "8px 12px" }}>{err}</div>}
         <div className="row"><span className="grow" />
           <button type="button" onClick={onClose}>Cancel</button>
@@ -123,7 +125,11 @@ function EditDialog({ m, onClose, onDone }: { m: Member; onClose: () => void; on
               is_active: typeof body.is_active === "boolean" ? body.is_active : u.is_active,
               permissions: permissions && Object.keys(permissions).length ? permissions : u.permissions });
           }
-          if (body.is_active === false) await db.verifiers.delete(m.id);
+          if (body.is_active === false) {
+            await db.verifiers.delete(m.id);
+            await db.meta.delete(`eventToken:${m.id}`);
+            await db.meta.delete(`eventTokenStamp:${m.id}`);
+          }
           await updateCached<Member[]>("staff", (l) => l.map((x) => x.id !== m.id ? x : {
             ...x, ...(typeof body.name === "string" ? { name: body.name } : {}), ...(role ? { role } : {}),
             ...(typeof body.is_active === "boolean" ? { is_active: body.is_active } : {}), ...(body.unlock ? { locked: false } : {}),
@@ -131,7 +137,12 @@ function EditDialog({ m, onClose, onDone }: { m: Member; onClose: () => void; on
         },
       });
       // A new PIN works on this device straight away (and survives the next sync: "local" stamp).
-      if (verifier) { await db.users.update(m.id, { pin_stamp: "local" }); await db.verifiers.put(verifier); }
+      if (verifier) {
+        await db.users.update(m.id, { pin_stamp: "local" });
+        await db.verifiers.put(verifier);
+        await db.meta.delete(`eventToken:${m.id}`);
+        await db.meta.delete(`eventTokenStamp:${m.id}`);
+      }
       finished(how, msg);
       onDone();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }

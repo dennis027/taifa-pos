@@ -40,12 +40,15 @@ def open_shift(ctx, *, shift_id, number: str, opening_float, denominations=None)
 
 def record_cash_movement(ctx, shift: CashierShift, *, kind: str, amount, reference_type="", reference_id="",
                          note="", approval=None, movement_id=None) -> CashMovement:
+    shift = CashierShift.objects.select_for_update().filter(pk=shift.pk, branch=ctx.branch).first()
+    if shift is None:
+        raise ShiftError("Shift does not belong to this branch")
     if kind not in CashMovement.SIGN:
         raise ShiftError(f"Unknown cash movement kind {kind}")
     amount = abs(Decimal(str(amount)))
     if amount == 0:
         raise ShiftError("Amount must be non-zero")
-    if shift.status != CashierShift.Status.OPEN and kind not in ("cash_sale",):
+    if shift.status != CashierShift.Status.OPEN:
         raise ShiftError("Shift is not open")
     kwargs = {"id": movement_id} if movement_id else {}
     mv = CashMovement.objects.create(
@@ -125,6 +128,12 @@ def close_shift(ctx, shift: CashierShift, *, counted_cash, denominations=None, e
     shift = CashierShift.objects.select_for_update().get(pk=shift.pk)
     if shift.status not in (CashierShift.Status.OPEN, CashierShift.Status.RETURNED):
         raise ShiftError("Shift is not open")
+    from apps.sales.models import Order
+
+    outstanding = shift.orders.filter(status__in=[Order.Status.OPEN, Order.Status.PARTIALLY_PAID,
+                                                   Order.Status.AWAITING_VERIFICATION]).count()
+    if outstanding:
+        raise ShiftError(f"Cannot close shift while {outstanding} order(s) are open or awaiting payment verification")
     if shift.cashier_id != ctx.actor.pk:
         from apps.sales.services import check_authority
         check_authority(ctx, "cash.review_shift", None, shift, "Closing another cashier's shift")

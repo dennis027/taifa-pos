@@ -1,7 +1,9 @@
+import hashlib
 import logging
 from datetime import datetime
 
 from django.conf import settings
+from django.core.signing import BadSignature, SignatureExpired, loads as load_signed
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -64,9 +66,22 @@ def _apply_one(device: Device, event: dict, batch_seqs: set[int]) -> dict:
     payload = event.get("payload") or {}
     try:
         occurred_at = _parse_time(event.get("occurred_at"))
+        raw_proof = event.get("actor_token")
+        if not isinstance(raw_proof, str):
+            raise EventRejected("Missing, invalid or expired actor authentication proof")
+        try:
+            proof = load_signed(raw_proof, salt="taifa.offline-event", max_age=14 * 24 * 3600)
+        except (BadSignature, SignatureExpired, TypeError, ValueError):
+            raise EventRejected("Missing, invalid or expired actor authentication proof")
+        if (not isinstance(proof, dict) or proof.get("user_id") != str(event.get("actor_user_id"))
+            or proof.get("device_id") != str(device.pk)):
+            raise EventRejected("Actor authentication proof does not match this user and device")
         actor = User.objects.filter(pk=event.get("actor_user_id"), organization=device.branch.organization).first()
         if actor is None:
             raise EventRejected("Unknown actor")
+        expected_stamp = hashlib.sha256(actor.pin_hash.encode()).hexdigest()[:12] if actor.pin_hash else ""
+        if proof.get("pin_stamp") != expected_stamp:
+            raise EventRejected("Actor proof was invalidated by a PIN reset")
         handler = HANDLERS.get(etype)
         if handler is None:
             raise EventRejected(f"Unknown event type {etype}")

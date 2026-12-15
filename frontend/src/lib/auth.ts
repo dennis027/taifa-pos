@@ -1,5 +1,6 @@
 import { api, ApiError, NetworkError } from "./api";
-import { db, getMeta, setMeta, type User, type Verifier } from "./db";
+import { db, getMeta, nextCounter, setMeta, type User, type Verifier } from "./db";
+import { uuidv7 } from "./ids";
 import { session } from "./store";
 
 const ITERATIONS = 150_000;
@@ -55,60 +56,114 @@ async function recordFailure(userId: string) {
 
 interface PinResponse {
   access: string;
-  user: { id: string; permissions: Record<string, string | null> };
+  event_token: string;
+  user: { id: string; username: string; name: string; pin_stamp: string; permissions: Record<string, string | null> };
 }
 
-/** Log in with PIN. Online against the hub when reachable; otherwise against the cached verifier. */
-export async function loginWithPin(user: User, pin: string): Promise<"online" | "offline"> {
-  await guardLocalLock(user.id);
+/** Identify the staff member from their PIN. Online against the hub, otherwise against cached verifiers. */
+export async function loginWithPin(pin: string, staff: User[]): Promise<"online" | "offline"> {
   try {
-    const res = await api<PinResponse>("auth/pin-login/", { body: { user_id: user.id, pin }, auth: "device", timeoutMs: 6000 });
-    await saveVerifier(user.id, pin);
-    await setMeta(`lock:${user.id}`, { failures: 0, until: 0 });
-    const fresh = { ...user, permissions: res.user.permissions };
+    const res = await api<PinResponse>("auth/pin-login/", { body: { pin }, auth: "device", timeoutMs: 6000 });
+    const cached = await db.users.get(res.user.id);
+    const fresh: User = {
+      ...cached,
+      id: res.user.id,
+      username: res.user.username,
+      name: res.user.name,
+      pin_stamp: res.user.pin_stamp,
+      is_active: true,
+      has_pin: true,
+      permissions: res.user.permissions,
+    };
+    await saveVerifier(fresh.id, pin);
+    await setMeta(`lock:${fresh.id}`, { failures: 0, until: 0 });
+    await db.transaction("rw", [db.meta, db.outbox], async () => {
+      const previousStamp = await getMeta<string>(`eventTokenStamp:${fresh.id}`, "");
+      await setMeta(`eventToken:${fresh.id}`, res.event_token);
+      await setMeta(`eventTokenStamp:${fresh.id}`, res.user.pin_stamp);
+      // Refresh proofs for this user's queued events when the verifier is unchanged.
+      // An empty previous stamp means these events predate signed actor proofs.
+      const queued = await db.outbox.where("status").equals("pending").toArray();
+      for (const event of queued) {
+        if (event.actor_user_id === fresh.id && (!previousStamp || previousStamp === res.user.pin_stamp)) {
+          await db.outbox.update(event.device_seq, { actor_token: res.event_token });
+        }
+      }
+      // Older clients may already have had unsigned events rejected and recorded by
+      // the hub. Re-submit only proof-related failures after this user signs in
+      // online; use new IDs/sequences because the hub permanently records rejects.
+      const rejected = await db.outbox.where("status").equals("rejected").toArray();
+      for (const event of rejected.sort((a, b) => a.device_seq - b.device_seq)) {
+        const proofFailure = event.reason === "Missing, invalid or expired actor authentication proof"
+          || event.reason === "Actor authentication proof does not match this user and device";
+        if (event.actor_user_id !== fresh.id || !proofFailure) continue;
+        await db.outbox.delete(event.device_seq);
+        await db.outbox.add({
+          ...event,
+          device_seq: await nextCounter("deviceSeq"),
+          event_id: uuidv7(),
+          actor_token: res.event_token,
+          status: "pending",
+          attempts: 0,
+          reason: undefined,
+        });
+      }
+    });
     await db.users.put(fresh);
     session.set({ user: fresh, jwt: res.access, lastActivity: Date.now() });
     return "online";
   } catch (e) {
     if (e instanceof ApiError) {
-      if (e.status === 401 || e.status === 403) await recordFailure(user.id);
       throw e;
     }
     if (!(e instanceof NetworkError)) throw e;
   }
-  if (!(await checkOffline(user.id, pin))) {
-    await recordFailure(user.id);
+
+  await guardLocalLock("anonymous-login");
+  const matches: User[] = [];
+  let unavailable: Error | null = null;
+  for (const user of staff.filter((u) => u.is_active && u.has_pin)) {
+    try {
+      if (await checkOffline(user.id, pin)) matches.push(user);
+    } catch (e) {
+      unavailable ??= e as Error;
+    }
+  }
+  if (matches.length > 1) throw new Error("This PIN matches more than one staff member. Connect to the hub and ask an administrator to change one.");
+  if (!matches.length) {
+    if (unavailable) throw unavailable;
+    await recordFailure("anonymous-login");
     throw new Error("Incorrect PIN");
   }
+  const user = matches[0];
+  await guardLocalLock(user.id);
+  await setMeta("lock:anonymous-login", { failures: 0, until: 0 });
   await setMeta(`lock:${user.id}`, { failures: 0, until: 0 });
   session.set({ user, jwt: null, lastActivity: Date.now() });
   return "offline";
 }
 
-/** Verify a manager's PIN for an approval. Returns whether they hold `permission`. */
-export async function verifyApprover(approver: User, pin: string, permission: string): Promise<boolean> {
+/** Ask the hub to verify a manager PIN and issue a one-use approval bound to this action. */
+export async function verifyApprover(approver: User, pin: string, permission: string, reason: string,
+  subject: { type: string; id: string }): Promise<string | null> {
   await guardLocalLock(approver.id);
   try {
-    const res = await api<{ authorized: boolean; user: { permissions: Record<string, string | null> } }>("auth/verify-pin/", {
-      body: { user_id: approver.id, pin, permission },
-      auth: "device",
+    const res = await api<{ authorized: boolean; approval_id?: string; user: { permissions: Record<string, string | null> } }>("auth/verify-pin/", {
+      body: { user_id: approver.id, pin, permission, reason, subject_type: subject.type, subject_id: subject.id },
+      auth: "both",
       timeoutMs: 6000,
     });
     await saveVerifier(approver.id, pin);
     await db.users.put({ ...approver, permissions: res.user.permissions });
-    return res.authorized;
+    return res.authorized ? res.approval_id ?? null : null;
   } catch (e) {
     if (e instanceof ApiError) {
       if (e.status === 401 || e.status === 403) await recordFailure(approver.id);
       throw e;
     }
-    if (!(e instanceof NetworkError)) throw e;
+    if (e instanceof NetworkError) throw new Error("Manager approvals need a live connection so the hub can verify and record them");
+    throw e;
   }
-  if (!(await checkOffline(approver.id, pin))) {
-    await recordFailure(approver.id);
-    throw new Error("Incorrect PIN");
-  }
-  return permission in approver.permissions;
 }
 
 export function logout() {

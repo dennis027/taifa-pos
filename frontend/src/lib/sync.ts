@@ -61,8 +61,8 @@ async function push() {
     const res = await api<{ results: PushResult[] }>("sync/push/", {
       body: {
         sent_at: new Date().toISOString(),
-        events: batch.map(({ device_seq, event_id, type, occurred_at, actor_user_id, payload }) => ({
-          device_seq, event_id, type, occurred_at, actor_user_id, payload,
+        events: batch.map(({ device_seq, event_id, type, occurred_at, actor_user_id, actor_token, payload }) => ({
+          device_seq, event_id, type, occurred_at, actor_user_id, actor_token, payload,
         })),
       },
       auth: "device",
@@ -156,7 +156,11 @@ async function pull() {
       // A PIN set on THIS device by an admin ("local" stamp) is the PIN the server now has: keep it.
       const setHere = before?.pin_stamp?.startsWith("local");
       // Deactivated, or PIN reset elsewhere: forget the offline PIN check so the old PIN stops working.
-      if (!u.is_active || (before && before.pin_stamp !== u.pin_stamp && !setHere)) await db.verifiers.delete(u.id);
+      if (!u.is_active || (before && before.pin_stamp !== u.pin_stamp && !setHere)) {
+        await db.verifiers.delete(u.id);
+        await db.meta.delete(`eventToken:${u.id}`);
+        await db.meta.delete(`eventTokenStamp:${u.id}`);
+      }
     }
     await db.balances.clear();
     await db.balances.bulkPut(data.balances);

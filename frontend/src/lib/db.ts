@@ -128,6 +128,7 @@ export interface OutboxEvent {
   type: string;
   occurred_at: string;
   actor_user_id: string;
+  actor_token: string;
   payload: Record<string, unknown>;
   status: "pending" | "rejected";
   reason?: string;

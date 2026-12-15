@@ -62,12 +62,14 @@ export default function Shift() {
           const device = await getMeta<Record<string, string> | null>("device", null);
           const id = uuidv7();
           const day = await currentBusinessDay();
+          const actorToken = await getMeta<string>(`eventToken:${user.id}`, "");
+          if (!actorToken) { toast("Sign in online once on this device before recording offline actions", "bad"); return; }
           await emit([], async () => {
             const n = await nextCounter("shiftSeq");
             const number = `${branch?.code}-${device?.code}-S${String(n).padStart(4, "0")}`;
             const float = sumDenoms(denoms);
             await db.outbox.add({ device_seq: await nextCounter("deviceSeq"), event_id: uuidv7(), type: "shift.opened",
-              occurred_at: new Date().toISOString(), actor_user_id: user.id, status: "pending", attempts: 0,
+              occurred_at: new Date().toISOString(), actor_user_id: user.id, actor_token: actorToken, status: "pending", attempts: 0,
               payload: { shift_id: id, number, opening_float: fromCents(float), denominations: denoms } });
             await db.shifts.put({ id, number, cashier_id: user.id, status: "open", opened_at: new Date().toISOString(),
               opening_float: fromCents(float), business_day: day, movements: [] });
@@ -130,8 +132,9 @@ export default function Shift() {
             <div className="row">
               <button onClick={() => setStage("count")}>Recount</button>
               <button className="primary grow big" disabled={diff !== 0 && !explanation.trim()} onClick={async () => {
-                const open = await db.orders.where("shift_id").equals(shift.id).filter((o) => ["open", "partially_paid"].includes(o.status) && o.lines.some((l) => l.status === "active")).count();
-                if (open) { toast(`${open} open order(s) on this shift — settle or hand them over first`, "bad"); return; }
+                const outstanding = await db.orders.where("shift_id").equals(shift.id)
+                  .filter((o) => ["open", "partially_paid", "awaiting_verification"].includes(o.status)).count();
+                if (outstanding) { toast(`${outstanding} unsettled order(s) on this shift — settle, verify or hand them over first`, "bad"); return; }
                 await emit([{ type: "shift.closed", payload: { shift_id: shift.id, counted_cash: fromCents(counted), denominations: denoms,
                   explanation: explanation.trim(), device_expected_cash: fromCents(e.expected) } }], async () => {
                   await db.shifts.update(shift.id, { status: "closed" });

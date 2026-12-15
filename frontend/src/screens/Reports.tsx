@@ -19,7 +19,8 @@ interface Analytics {
   departments: { department: string; revenue: string }[];
   categories: { name: string; department: string; revenue: string }[];
   top_products: { product_id: string; name: string; category: string; qty: string; revenue: string; cost: string; margin_pct: number | null }[];
-  staff: { name: string; revenue: string; orders: number; avg_ticket: string; voids: number; discounts: string }[];
+  staff: { user_id: string; name: string; order_value_opened: string; orders_opened: number; items_entered: string;
+    discounts_on_active_lines: string; confirmed_collections: string; confirmed_payments: number }[];
   losses: { wastage_total: string; wastage_by_reason: { reason: string; value: string; count: number }[]; count_variance_value: string; voids: number };
 }
 interface Dash { business_day: string; stock_value: string; low_stock: { product: string; location: string; qty: string }[];
@@ -217,17 +218,18 @@ export default function Reports() {
               </Card>
             </div>
             <div className="span-6">
-              <Card title="Staff performance" pad={false}>
+              <Card title="Staff activity · recorded actions" pad={false}>
                 {data.staff.length ? (
                   <div style={{ overflowX: "auto" }}>
                     <table className="t">
-                      <thead><tr><th>Staff</th><th className="num">Orders</th><th className="num">Avg ticket</th><th className="num">Sales</th><th className="num">Voids</th></tr></thead>
+                      <thead><tr><th>Staff</th><th className="num">Orders opened</th><th className="num">Order value</th>
+                        <th className="num">Qty entered</th><th className="num">Discounts</th><th className="num">Collections</th></tr></thead>
                       <tbody>{data.staff.map((s) => (
-                        <tr key={s.name}>
+                        <tr key={s.user_id}>
                           <td><div className="person"><span className="avatar soft" style={{ width: 30, height: 30, fontSize: ".75em" }}>{initials(s.name)}</span>{s.name}</div></td>
-                          <td className="num">{s.orders}</td><td className="num">{money(s.avg_ticket)}</td>
-                          <td className="num cell-main">{money(s.revenue)}</td>
-                          <td className="num">{s.voids ? <span className="badge warn">{s.voids}</span> : <span className="faint">0</span>}</td>
+                          <td className="num">{s.orders_opened}</td><td className="num">{money(s.order_value_opened)}</td>
+                          <td className="num">{s.items_entered}</td><td className="num">{money(s.discounts_on_active_lines)}</td>
+                          <td className="num cell-main">{money(s.confirmed_collections)}</td>
                         </tr>
                       ))}</tbody>
                     </table>

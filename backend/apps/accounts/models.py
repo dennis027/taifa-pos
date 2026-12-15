@@ -140,3 +140,4 @@ class ApprovalRecord(models.Model):
     device = models.ForeignKey(Device, on_delete=models.PROTECT, null=True, blank=True)
     occurred_at = models.DateTimeField(default=timezone.now)
     approver_was_authorized = models.BooleanField(default=True)
+    used_at = models.DateTimeField(null=True, blank=True)

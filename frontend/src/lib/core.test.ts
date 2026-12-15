@@ -25,6 +25,7 @@ beforeEach(async () => {
   await db.balances.put({ location_id: "loc-bar", product_id: "p-tusker", qty: "312" });
   await setMeta("branch", { code: "TA", business_day_cutoff: "06:00" });
   await setMeta("device", { code: "P01", default_location_id: "loc-bar" });
+  await setMeta("eventToken:u1", "test-proof");
   session.set({ user: { id: "u1", username: "jane", name: "Jane", is_active: true, has_pin: true, permissions: { "pos.access": null } } });
 });
 
@@ -44,8 +45,8 @@ describe("stock maths", () => {
     expect(describeQty(gin, 4830)).toBe("6 bottles + 330 ml");
   });
   it("business day follows the cut-off", () => {
-    expect(businessDay("06:00", new Date(2026, 11, 5, 2, 30))).toBe("2026-12-04");
-    expect(businessDay("06:00", new Date(2026, 11, 5, 6, 0))).toBe("2026-12-05");
+    expect(businessDay("06:00", new Date("2026-12-05T00:30:00Z"))).toBe("2026-12-04"); // 03:30 in Nairobi
+    expect(businessDay("06:00", new Date("2026-12-05T03:30:00Z"))).toBe("2026-12-05"); // 06:30 in Nairobi
   });
 });
 
@@ -73,6 +74,8 @@ describe("offline order flow", () => {
     expect((await stockViews()).get("loc-bar|p-gin")!.pending).toBe(0);
 
     // Unverified M-Pesa never counts as paid.
+    await db.shifts.put({ id: "shift-1", number: "TA-P01-S1", cashier_id: "u1", status: "open",
+      opened_at: new Date().toISOString(), opening_float: "0", business_day: "2026-12-05", movements: [] });
     o = await addPayment(o, { method: "cash", amount: 50000, tendered: 50000, change_given: 0, status: "confirmed", reference: "" });
     o = await addPayment(o, { method: "mpesa", amount: 55000, tendered: 55000, change_given: 0, status: "unverified", reference: "RKL7X2ABCD" });
     expect(totals(o).paid).toBe(50000);

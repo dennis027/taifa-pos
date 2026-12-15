@@ -1,6 +1,8 @@
+import hashlib
 from decimal import Decimal
 
 import pytest
+from django.core.signing import dumps as signed_dumps
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -103,9 +105,14 @@ def ctx(w, user=None, **kw):
 
 def event(w, type_, payload, user=None, occurred_at=None):
     w.seq += 1
+    actor = user or w.cashier
     return {"event_id": str(uuid7()), "device_seq": w.seq, "type": type_,
             "occurred_at": (occurred_at or timezone.now()).isoformat(),
-            "actor_user_id": str((user or w.cashier).pk), "payload": payload}
+            "actor_user_id": str(actor.pk),
+            "actor_token": signed_dumps({"user_id": str(actor.pk), "device_id": str(w.device.pk),
+                          "pin_stamp": hashlib.sha256(actor.pin_hash.encode()).hexdigest()[:12]},
+                         salt="taifa.offline-event"),
+            "payload": payload}
 
 
 @pytest.fixture
